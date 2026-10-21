@@ -1,0 +1,41 @@
+# Environment: conda create -n VL python=3.11 pip
+# Install: conda run -n VL python -m pip install -r requirements.txt
+# Based on external/InsLen/requirements.txt; project-specific changes noted below.
+
+# Core ML framework: retain upstream PyTorch 2.8.0 with the CUDA 12.6 build.
+--extra-index-url https://download.pytorch.org/whl/cu126
+torch==2.8.0+cu126
+
+# Hugging Face: 4.57.0 was yanked for installation issues; use its first patch.
+transformers==4.57.1
+accelerate==1.10.1
+safetensors==0.7.0
+tokenizers==0.22.2
+huggingface-hub==0.36.0
+sentencepiece==0.2.1
+einops==0.8.1
+
+# Numerical / scientific
+numpy==2.0.2
+scikit-learn==1.6.1
+scipy==1.13.1
+pandas==2.3.3
+
+# Vision / data: pycocotools added for COCO image/object annotation queries.
+pillow==11.3.0
+pycocotools==2.0.10
+
+# NLP utilities. NLTK tokenization data must also be installed once per env:
+# python -c "import nltk, sys; nltk.download('punkt_tab', download_dir=sys.prefix + '/nltk_data', raise_on_error=True)"
+nltk==3.9.2
+inflect==7.5.0
+
+# Plotting
+matplotlib==3.9.4
+seaborn==0.13.2
+
+# Config
+pyyaml==6.0.3
+
+# Misc
+tqdm==4.67.1

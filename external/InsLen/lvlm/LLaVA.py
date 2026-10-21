@@ -1,7 +1,7 @@
 """LLaVA-1.5 wrapper.
 
 Loads a ``llava-hf/llava-1.5-*`` checkpoint and exposes :meth:`generate`, which
-runs sampling and returns the hidden states / attentions / token bookkeeping
+runs greedy decoding and returns the hidden states / attentions / token bookkeeping
 consumed by ``detector.detector.compute_scores``.
 """
 
@@ -82,8 +82,8 @@ class LLaVA(BaseLVLM):
             output = self.model.generate(
                 **inputs,
                 max_new_tokens=args.max_tokens,
-                do_sample=True,
-                temperature=args.inference_temp,
+                do_sample=False,  # InsLen Appendix A.3: greedy decoding
+                num_beams=1,
                 return_dict_in_generate=True,
                 output_scores=True,
                 output_attentions=True,
@@ -146,7 +146,7 @@ class LLaVA(BaseLVLM):
             output = self.model.generate(
                 **inputs,
                 max_new_tokens=args.max_tokens,
-                do_sample=True,
-                temperature=args.inference_temp,
+                do_sample=False,  # InsLen Appendix A.3: greedy decoding
+                num_beams=1,
             )
         return output

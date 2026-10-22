@@ -1,5 +1,4 @@
 
-/data_paths.env
 /data/mscoco/val2014
 /data/mscoco/annotations
 /data/mscoco/seed_*/

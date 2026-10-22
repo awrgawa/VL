@@ -15,16 +15,11 @@ pip install -r requirements.txt
 
 ### Data paths
 
-All data locations are configurable through `config/datasets.yaml`. Values may
-contain `${VAR}` placeholders, which are expanded from the environment;
-relative paths are resolved against the repo root. Set:
+Data paths in `config/datasets.yaml` point to `../../data`, prepared by
+`../../scripts/reproduce/setup_data.py`. Paths are resolved against this
+InsLen directory; no environment variables are required.
 
-```bash
-export MSCOCO_VAL_DIR=/path/to/MS_COCO2014/val2014   # MSCOCO val2014 images
-export OBJECT365_ROOT=/path/to/Object365             # Objects365 refined set
-```
-
-`$OBJECT365_ROOT` is expected to contain:
+`../../data/objects365_refined` is expected to contain:
 
 ```
 val_refined/images/*.jpg
@@ -39,9 +34,7 @@ truth is more complete than the raw release. Download:
 
 https://www.jianguoyun.com/p/DeDZ6BoQo4jODhjL_agGIAA
 
-extract the archive and point `OBJECT365_ROOT` at its `Object365/` folder.
-(You can also just edit the values in `config/datasets.yaml` instead of using
-env vars.) Then pick a benchmark with `--dataset`:
+After preparing the data, pick a benchmark with `--dataset`:
 
 ```bash
 # MSCOCO (default)

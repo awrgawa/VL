@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import random
-import shlex
 
 
 SEEDS = (0, 1, 2)
@@ -168,27 +167,8 @@ def prepare_data(project, coco, objects365, clevr, pope):
         if not path.exists() or path.read_text(encoding="utf-8") != content:
             path.write_text(content, encoding="utf-8")
 
-    paths = {
-        "MSCOCO_VAL_DIR": data / "mscoco/val2014",
-        "MSCOCO_ANNOTATIONS_DIR": data / "mscoco/annotations",
-        "OBJECT365_ROOT": refined,
-        "OBJECT365_RAW_ROOT": objects365,
-        "POPE_ROOT": data / "pope",
-        "CLEVR_ROOT": data / "clevr",
-    }
-    env = project / "data_paths.env"
-    lines = env.read_text(encoding="utf-8").splitlines() if env.exists() else []
-    for name, path in paths.items():
-        prefix = f"export {name}="
-        line = prefix + shlex.quote(str(path))
-        if any(old.startswith(prefix) for old in lines):
-            lines = [line if old.startswith(prefix) else old for old in lines]
-        else:
-            lines.append(line)
-    env.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(summaries))
     print(f"Prepared evaluation data in: {data}")
-    print(f"Load local paths with: source {shlex.quote(str(env))}")
 
 
 def main():

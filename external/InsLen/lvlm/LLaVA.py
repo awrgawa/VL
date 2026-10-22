@@ -7,6 +7,7 @@ consumed by ``detector.detector.compute_scores``.
 
 import time
 import warnings
+from pathlib import Path
 
 import torch
 import nltk
@@ -33,7 +34,8 @@ class LLaVA(BaseLVLM):
     """Wrapper around ``LlavaForConditionalGeneration`` for LLaVA-1.5."""
 
     def build_model(self, args):
-        model_name = f"llava-hf/{self.version}"
+        local_path = Path(__file__).resolve().parents[3] / "models" / self.version
+        model_name = str(local_path) if local_path.is_dir() else f"llava-hf/{self.version}"
         self.model = LlavaForConditionalGeneration.from_pretrained(
             model_name,
             torch_dtype=torch.float16,

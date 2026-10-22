@@ -230,7 +230,7 @@ def main():
     print(param_dict[args.lvlm])
 
     # ---- metric log setup -------------------------------------------------
-    run_stamp = time.strftime("%Y%m%d_%H%M%S")
+    run_stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     metric_path = f"log/{args.dataset}_{args.lvlm}_{args.seed}_{run_stamp}.txt"
     run_start = time.time()
     metric_file = open(metric_path, "w")
@@ -260,7 +260,7 @@ def main():
         for key, value in scores.items():
             accumulators[key] += value
 
-        suffix = f"_temp_0.01_{args.lvlm}_{args.dataset}"
+        suffix = f"_temp_0.01_{args.lvlm}_{args.dataset}_seed{args.seed}_{run_stamp}"
         if (i + 1) % 10 == 0 or (i + 1) == len(coco_gt):
             if not accumulators["mean_prob_matrix_true"] or not accumulators["mean_prob_matrix_false"]:
                 continue

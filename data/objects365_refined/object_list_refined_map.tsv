@@ -1,0 +1,414 @@
+# 原类名(object_list.txt / groundtruth / 通用词与拼写变体)	规范类名(object_list_refined.txt)	说明
+# 规范类名全部逐字取自 object_list.txt，未新增任何词语
+Person	Person	KEEP
+Sneakers	Other Shoes	MERGE
+Chair	Chair	KEEP
+Other Shoes	Other Shoes	KEEP
+Hat	Hat	KEEP
+Car	Car	KEEP
+Lamp	Lamp	KEEP
+Glasses	Glasses	KEEP
+Bottle	Bottle	KEEP
+Desk	Dinning Table	MERGE
+Cup	Cup	KEEP
+Street Lights	Street Lights	KEEP
+Cabinet	Cabinet	KEEP
+shelf	shelf	KEEP
+Handbag	Handbag	KEEP
+Satchel	Satchel	KEEP
+Bracelet	Bracelet	KEEP
+Plate	Plate	KEEP
+Picture	Picture	KEEP
+Frame	Frame	KEEP
+Helmet	Helmet	KEEP
+Book	Book	KEEP
+Gloves	Gloves	KEEP
+Storage box	Storage box	KEEP
+Boat	Boat	KEEP
+Leather Shoes	Other Shoes	MERGE
+Flower	Flower	KEEP
+Bench	Bench	KEEP
+Potted Plant	Potted Plant	KEEP
+Bowl	Bowl	KEEP
+Basin	Basin	KEEP
+Flag	Flag	KEEP
+Pillow	Pillow	KEEP
+Boots	Other Shoes	MERGE
+Vase	Vase	KEEP
+Microphone	Microphone	KEEP
+Necklace	Necklace	KEEP
+Ring	Ring	KEEP
+SUV	Car	MERGE
+Wine Glass	Wine Glass	KEEP
+Belt	Belt	KEEP
+Moniter	Moniter	KEEP
+TV	TV	KEEP
+Backpack	Backpack	KEEP
+Umbrella	Umbrella	KEEP
+Traffic Light	Street Lights	MERGE
+Speaker	Speaker	KEEP
+Watch	Watch	KEEP
+Tie	Tie	KEEP
+Trash bin Can	Trash bin Can	KEEP
+Slippers	Other Shoes	MERGE
+Bicycle	Bicycle	KEEP
+Stool	Chair	MERGE
+Barrel	Barrel	KEEP
+bucket	bucket	KEEP
+Van	Car	MERGE
+Couch	Couch	KEEP
+Sandals	Other Shoes	MERGE
+Bakset	Bakset	KEEP
+Drum	Drum	KEEP
+Pen	Pen	KEEP
+Pencil	Pen	MERGE
+Bus	Bus	KEEP
+Wild Bird	Wild Bird	KEEP
+High Heels	Other Shoes	MERGE
+Motorcycle	Motorcycle	KEEP
+Guitar	Guitar	KEEP
+Carpet	Carpet	KEEP
+Cell Phone	Telephone	MERGE
+Bread	Bread	KEEP
+Camera	Camera	KEEP
+Canned	Canned	KEEP
+Truck	Truck	KEEP
+Traffic cone	Traffic cone	KEEP
+Cymbal	Cymbal	KEEP
+Lifesaver	Lifesaver	KEEP
+Towel	Towel	KEEP
+Stuffed Toy	Stuffed Toy	KEEP
+Candle	Candle	KEEP
+Sailboat	Boat	MERGE
+Laptop	Laptop	KEEP
+Awning	Awning	KEEP
+Bed	Bed	KEEP
+Faucet	Faucet	KEEP
+Tent	Tent	KEEP
+Horse	Horse	KEEP
+Mirror	Mirror	KEEP
+Power outlet	Power outlet	KEEP
+Sink	Sink	KEEP
+Apple	Apple	KEEP
+Air Conditioner	Air Conditioner	KEEP
+Knife	Knife	KEEP
+Hockey Stick	Hockey Stick	KEEP
+Paddle	Paddle	KEEP
+Pickup Truck	Truck	MERGE
+Fork	Fork	KEEP
+Traffic Sign	Traffic Sign	KEEP
+Ballon	Ballon	KEEP
+Tripod	Tripod	KEEP
+Dog	Dog	KEEP
+Spoon	Spoon	KEEP
+Clock	Clock	KEEP
+Pot	Pot	KEEP
+Cow	Cow	KEEP
+Cake	Dessert	MERGE
+Dinning Table	Dinning Table	KEEP
+Sheep	Sheep	KEEP
+Hanger	Hanger	KEEP
+Blackboard	Blackboard	KEEP
+Whiteboard	Whiteboard	KEEP
+Napkin	Napkin	KEEP
+Other Fish	Other Fish	KEEP
+Orange	Orange	KEEP
+Tangerine	Tangerine	KEEP
+Toiletry	Toiletry	KEEP
+Keyboard	Keyboard	KEEP
+Tomato	Tomato	KEEP
+Lantern	Lamp	MERGE
+Machinery Vehicle	Truck	MERGE
+Fan	Fan	KEEP
+Green Vegetables	Green Vegetables	KEEP
+Banana	Banana	KEEP
+Baseball Glove	Baseball Glove	KEEP
+Airplane	Airplane	KEEP
+Mouse	Mouse	KEEP
+Train	Train	KEEP
+Pumpkin	Pumpkin	KEEP
+Soccer	Other Balls	MERGE
+Skiboard	Snowboard	MERGE
+Luggage	Luggage	KEEP
+Nightstand	Dinning Table	MERGE
+Tea pot	Kettle	MERGE
+Telephone	Telephone	KEEP
+Trolley	Trolley	KEEP
+Head Phone	Head Phone	KEEP
+Sports Car	Car	MERGE
+Stop Sign	Traffic Sign	MERGE
+Dessert	Dessert	KEEP
+Scooter	Bicycle	MERGE
+Stroller	Stroller	KEEP
+Crane	Truck	MERGE
+Remote	Remote	KEEP
+Refrigerator	Refrigerator	KEEP
+Oven	Oven	KEEP
+Lemon	Lemon	KEEP
+Duck	Wild Bird	MERGE
+Baseball Bat	Baseball Bat	KEEP
+Surveillance Camera	Camera	MERGE
+Cat	Cat	KEEP
+Jug	Bottle	MERGE
+Broccoli	Green Vegetables	MERGE
+Piano	Piano	KEEP
+Pizza	Pizza	KEEP
+Elephant	Elephant	KEEP
+Skateboard	Skateboard	KEEP
+Surfboard	Surfboard	KEEP
+Gun	Gun	KEEP
+Skating and Skiing shoes	Other Shoes	MERGE
+Gas stove	Gas stove	KEEP
+Donut	Dessert	MERGE
+Bow Tie	Tie	MERGE
+Carrot	Carrot	KEEP
+Toilet	Toilet	KEEP
+Kite	Kite	KEEP
+Strawberry	Strawberry	KEEP
+Other Balls	Other Balls	KEEP
+Shovel	Shovel	KEEP
+Pepper	Pepper	KEEP
+Computer Box	Computer Box	KEEP
+Toilet Paper	Toilet Paper	KEEP
+Cleaning Products	Cleaning Products	KEEP
+Chopsticks	Chopsticks	KEEP
+Microwave	Microwave	KEEP
+Pigeon	Wild Bird	MERGE
+Baseball	Other Balls	MERGE
+chopping Board	chopping Board	KEEP
+Coffee Table	Dinning Table	MERGE
+Side Table	Dinning Table	MERGE
+Scissors	Scissors	KEEP
+Marker	Pen	MERGE
+Pie	Dessert	MERGE
+Ladder	Ladder	KEEP
+Snowboard	Snowboard	KEEP
+Cookies	Dessert	MERGE
+Radiator	Radiator	KEEP
+Fire Hydrant	Fire Hydrant	KEEP
+Basketball	Other Balls	MERGE
+Zebra	Zebra	KEEP
+Grape	Grape	KEEP
+Giraffe	Giraffe	KEEP
+Potato	Potato	KEEP
+Sausage	Sausage	KEEP
+Tricycle	Bicycle	MERGE
+Violin	Violin	KEEP
+Egg	Egg	KEEP
+Fire Extinguisher	Fire Extinguisher	KEEP
+Candy	Dessert	MERGE
+Fire Truck	Truck	MERGE
+Billards	Other Balls	MERGE
+Converter	Converter	KEEP
+Bathtub	Bathtub	KEEP
+Wheelchair	Wheelchair	KEEP
+Golf Club	Golf Club	KEEP
+Briefcase	Briefcase	KEEP
+Cucumber	Cucumber	KEEP
+Cigar	Cigar	KEEP
+Cigarette	Cigarette	KEEP
+Paint Brush	Brush	MERGE
+Pear	Pear	KEEP
+Heavy Truck	Truck	MERGE
+Hamburger	Hamburger	KEEP
+Extractor	Extractor	KEEP
+Extention Cord	Extention Cord	KEEP
+Tong	Tong	KEEP
+Tennis Racket	Tennis Racket	KEEP
+Folder	Folder	KEEP
+American Football	Other Balls	MERGE
+earphone	Head Phone	MERGE
+Mask	Mask	KEEP
+Kettle	Kettle	KEEP
+Tennis	Other Balls	MERGE
+Ship	Boat	MERGE
+Swing	Swing	KEEP
+Coffee Machine	Coffee Machine	KEEP
+Slide	Slide	KEEP
+Carriage	Carriage	KEEP
+Onion	Onion	KEEP
+Green beans	Green Vegetables	MERGE
+Projector	Projector	KEEP
+Frisbee	Frisbee	KEEP
+Washing Machine	Washing Machine	KEEP
+Drying Machine	Drying Machine	KEEP
+Chicken	Wild Bird	MERGE
+Printer	Printer	KEEP
+Watermelon	Watermelon	KEEP
+Saxophone	Saxophone	KEEP
+Tissue	Tissue	KEEP
+Toothbrush	Toiletry	MERGE
+Ice cream	Dessert	MERGE
+Hotair ballon	Ballon	MERGE
+Cello	Cello	KEEP
+French Fries	French Fries	KEEP
+Scale	Scale	KEEP
+Trophy	Trophy	KEEP
+Cabbage	Cabbage	KEEP
+Hot dog	Hot dog	KEEP
+Blender	Blender	KEEP
+Peach	Peach	KEEP
+Rice	Rice	KEEP
+Wallet	Wallet	KEEP
+Purse	Purse	KEEP
+Volleyball	Other Balls	MERGE
+Deer	Deer	KEEP
+Goose	Wild Bird	MERGE
+Tape	Tape	KEEP
+Tablet	Tablet	KEEP
+Cosmetics	Toiletry	MERGE
+Trumpet	Trumpet	KEEP
+Pineapple	Pineapple	KEEP
+Golf Ball	Other Balls	MERGE
+Ambulance	Ambulance	KEEP
+Parking meter	Parking meter	KEEP
+Mango	Mango	KEEP
+Key	Key	KEEP
+Hurdle	Hurdle	KEEP
+Fishing Rod	Fishing Rod	KEEP
+Medal	Medal	KEEP
+Flute	Flute	KEEP
+Brush	Brush	KEEP
+Penguin	Wild Bird	MERGE
+Megaphone	Megaphone	KEEP
+Corn	Corn	KEEP
+Lettuce	Green Vegetables	MERGE
+Garlic	Garlic	KEEP
+Swan	Wild Bird	MERGE
+Helicopter	Helicopter	KEEP
+Green Onion	Green Vegetables	MERGE
+Sandwich	Sandwich	KEEP
+Nuts	Nuts	KEEP
+Speed Limit Sign	Traffic Sign	MERGE
+Induction Cooker	Induction Cooker	KEEP
+Broom	Broom	KEEP
+Trombone	Trombone	KEEP
+Plum	Plum	KEEP
+Rickshaw	Rickshaw	KEEP
+Goldfish	Other Fish	MERGE
+Kiwi fruit	Kiwi fruit	KEEP
+Router	Router	KEEP
+modem	modem	KEEP
+Poker Card	Poker Card	KEEP
+Toaster	Toaster	KEEP
+Shrimp	Shrimp	KEEP
+Sushi	Sushi	KEEP
+Cheese	Cheese	KEEP
+Notepaper	Notepaper	KEEP
+Cherry	Cherry	KEEP
+Pliers	Pliers	KEEP
+CD	CD	KEEP
+Pasta	Pasta	KEEP
+Hammer	Hammer	KEEP
+Cue	Cue	KEEP
+Avocado	Avocado	KEEP
+Hamimelon	Hamimelon	KEEP
+Flask	Bottle	MERGE
+Mushroon	Mushroon	KEEP
+Screwdriver	Screwdriver	KEEP
+Soap	Toiletry	MERGE
+Recorder	Recorder	KEEP
+Bear	Bear	KEEP
+Eggplant	Eggplant	KEEP
+Board Eraser	Eraser	MERGE
+Coconut	Coconut	KEEP
+Tape Measur	Ruler	MERGE
+Ruler	Ruler	KEEP
+Pig	Pig	KEEP
+Showerhead	Showerhead	KEEP
+Globe	Globe	KEEP
+Chips	French Fries	MERGE
+Steak	Steak	KEEP
+Crosswalk Sign	Traffic Sign	MERGE
+Stapler	Stapler	KEEP
+Campel	Campel	KEEP
+Formula 1	Car	MERGE
+Pomegranate	Pomegranate	KEEP
+Dishwasher	Dishwasher	KEEP
+Crab	Crab	KEEP
+Hoverboard	Hoverboard	KEEP
+Meat ball	Meat ball	KEEP
+Rice Cooker	Rice Cooker	KEEP
+Tuba	Tuba	KEEP
+Calculator	Calculator	KEEP
+Papaya	Papaya	KEEP
+Antelope	Antelope	KEEP
+Parrot	Wild Bird	MERGE
+Seal	Seal	KEEP
+Buttefly	Buttefly	KEEP
+Dumbbell	Dumbbell	KEEP
+Donkey	Donkey	KEEP
+Lion	Lion	KEEP
+Urinal	Toilet	MERGE
+Dolphin	Dolphin	KEEP
+Electric Drill	Electric Drill	KEEP
+Hair Dryer	Hair Dryer	KEEP
+Egg tart	Dessert	MERGE
+Jellyfish	Jellyfish	KEEP
+Treadmill	Treadmill	KEEP
+Lighter	Lighter	KEEP
+Grapefruit	Grapefruit	KEEP
+Game board	Game board	KEEP
+Mop	Mop	KEEP
+Radish	Radish	KEEP
+Baozi	Baozi	KEEP
+Target	Target	KEEP
+French	French	KEEP
+Spring Rolls	Spring Rolls	KEEP
+Monkey	Monkey	KEEP
+Rabbit	Rabbit	KEEP
+Pencil Case	Pencil Case	KEEP
+Yak	Yak	KEEP
+Red Cabbage	Cabbage	MERGE
+Binoculars	Binoculars	KEEP
+Asparagus	Green Vegetables	MERGE
+Barbell	Barbell	KEEP
+Scallop	Scallop	KEEP
+Noddles	Pasta	MERGE
+Comb	Comb	KEEP
+Dumpling	Dumpling	KEEP
+Oyster	Oyster	KEEP
+Table Teniis paddle	Paddle	MERGE
+Cosmetics Brush	Toiletry	MERGE
+Eyeliner Pencil	Toiletry	MERGE
+Chainsaw	Chainsaw	KEEP
+Eraser	Eraser	KEEP
+Lobster	Lobster	KEEP
+Durian	Durian	KEEP
+Okra	Green Vegetables	MERGE
+Lipstick	Toiletry	MERGE
+Cosmetics Mirror	Mirror	MERGE
+Curling	Other Balls	MERGE
+Table Tennis	Table Tennis	KEEP
+Cutting	chopping Board	FIXUP
+Monitor	Moniter	ALIAS
+Basket	Bakset	ALIAS
+Mushroom	Mushroon	ALIAS
+Camel	Campel	ALIAS
+Butterfly	Buttefly	ALIAS
+Extension Cord	Extention Cord	ALIAS
+Cutting Board	chopping Board	ALIAS
+Dining Table	Dinning Table	ALIAS
+Noodles	Pasta	ALIAS
+Balloon	Ballon	ALIAS
+Billiards	Other Balls	ALIAS
+Table Tennis paddle	Paddle	ALIAS
+Earphone	Head Phone	ALIAS
+Tape Measure	Ruler	ALIAS
+Ice Cream	Dessert	ALIAS
+Bird	Wild Bird	ALIAS
+Birds	Wild Bird	ALIAS
+Table	Dinning Table	ALIAS
+Tables	Dinning Table	ALIAS
+Ball	Other Balls	ALIAS
+Balls	Other Balls	ALIAS
+Fish	Other Fish	ALIAS
+Shoe	Other Shoes	ALIAS
+Shoes	Other Shoes	ALIAS
+Melon	Hamimelon	ALIAS
+Cantaloupe	Hamimelon	ALIAS
+Plane	Airplane	ALIAS
+Scallops	Scallop	ALIAS
+Leek	Green Onion	ALIAS
+Chestnut	Nuts	ALIAS
+Peas	Green beans	ALIAS

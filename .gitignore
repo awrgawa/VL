@@ -1,2 +1,8 @@
 
 /data_paths.env
+/data/mscoco/val2014
+/data/mscoco/annotations
+/data/mscoco/seed_*/
+/data/objects365_refined/val_refined/images/
+/data/pope/
+/data/clevr

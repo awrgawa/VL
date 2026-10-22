@@ -212,7 +212,8 @@ def parse_args():
     parser.add_argument("--max_tokens", type=int, default=512)
     parser.add_argument("--w", type=float, default=0.6, help="GLSIM global weight")
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--output_dir", type=Path, default=PROJECT_ROOT / "results" / "pope")
+    parser.add_argument("--output_dir", type=Path, default=PROJECT_ROOT / "results",
+                        help="Root directory for evaluation results")
     args = parser.parse_args()
     if args.num_data < 0 or args.max_tokens < 1 or not 0 <= args.w <= 1:
         parser.error("Require num_data >= 0, max_tokens >= 1, and 0 <= w <= 1")
@@ -231,7 +232,7 @@ def main():
     torch.backends.cudnn.benchmark = False
     model = POPELLaVA(args)
 
-    run_dir = args.output_dir / f"{args.lvlm}_{datetime.now():%Y%m%d_%H%M%S_%f}"
+    run_dir = args.output_dir / args.lvlm / "POPE" / f"seed{args.seed}_{datetime.now():%Y%m%d_%H%M%S_%f}"
     run_dir.mkdir(parents=True, exist_ok=False)
     report = {
         "args": {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()},

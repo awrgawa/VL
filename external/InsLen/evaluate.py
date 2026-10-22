@@ -90,6 +90,8 @@ def parse_args():
     parser.add_argument("--w", type=float, default=0.6)  # GLSIM Table 5
     parser.add_argument("--scale", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--output_dir", type=Path, default=REPO_ROOT.parents[1] / "results",
+                        help="Root directory for evaluation results")
     return parser.parse_args()
 
 
@@ -122,7 +124,7 @@ def read_or_save_pkl(args, path, coco_data):
     return coco_gt
 
 
-def plot_density(true_scores, false_scores, name):
+def plot_density(true_scores, false_scores, path):
     plt.clf()
     plt.figure(figsize=(8, 6))
     sns.kdeplot(true_scores, label="Truth", fill=True, alpha=0.3)
@@ -131,7 +133,7 @@ def plot_density(true_scores, false_scores, name):
     plt.ylabel("Density")
     plt.title("Density Comparison")
     plt.legend()
-    plt.savefig("figures/" + name)
+    plt.savefig(path)
 
 
 def _fmt_ts(t):
@@ -204,15 +206,12 @@ def main():
     args = parse_args()
     fix_seed(args.seed)
 
-    for d in ("log", "figures", "storage", "data"):
-        os.makedirs(d, exist_ok=True)
-
     val_dir, coco_data, evaluator, question = build_dataset(args)
     args.evaluator = evaluator
     print(f"[data] dataset={args.dataset}, {len(coco_data)} entries")
 
     coco_gt = read_or_save_pkl(
-        args, f"data/{args.dataset}_data_{args.num_data}_{args.seed}.pkl", coco_data
+        args, REPO_ROOT / "data" / f"{args.dataset}_data_{args.num_data}_{args.seed}.pkl", coco_data
     )
 
     lvlm = obtain_lvlm(args)
@@ -231,7 +230,12 @@ def main():
 
     # ---- metric log setup -------------------------------------------------
     run_stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    metric_path = f"log/{args.dataset}_{args.lvlm}_{args.seed}_{run_stamp}.txt"
+    run_dir = args.output_dir / args.lvlm / args.dataset / f"seed{args.seed}_{run_stamp}"
+    run_dir.mkdir(parents=True, exist_ok=False)
+    for name in ("log", "figures", "storage"):
+        (run_dir / name).mkdir()
+    print(f"Results: {run_dir}", flush=True)
+    metric_path = run_dir / "log" / f"{args.dataset}_{args.lvlm}_{args.seed}_{run_stamp}.txt"
     run_start = time.time()
     metric_file = open(metric_path, "w")
     _write_metric_header(metric_file, args, run_start)
@@ -277,22 +281,22 @@ def main():
 
             auroc, aupr, fpr = get_measures(stacked["context_consistency_true"], stacked["context_consistency_false"])
             print(f"{'[Context Consistency]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}")
-            plot_density(stacked["context_consistency_true"], stacked["context_consistency_false"], f"density_context_consistency{suffix}.jpeg")
-            np.save(f"storage/context_consistency_result{suffix}.npy",
+            plot_density(stacked["context_consistency_true"], stacked["context_consistency_false"], run_dir / "figures" / f"density_context_consistency{suffix}.jpeg")
+            np.save(run_dir / "storage" / f"context_consistency_result{suffix}.npy",
                     {"true_scores": stacked["context_consistency_true"], "false_scores": stacked["context_consistency_false"]})
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "Context Consistency", auroc, aupr, fpr)
 
             auroc, aupr, fpr = get_measures(stacked["global_cos_matrix_true"], stacked["global_cos_matrix_false"])
             print(f"{'[Global Score]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}")
-            np.save(f"storage/global_score_result{suffix}.npy",
+            np.save(run_dir / "storage" / f"global_score_result{suffix}.npy",
                     {"true_scores": stacked["global_cos_matrix_true"], "false_scores": stacked["global_cos_matrix_false"]})
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "Global Score", auroc, aupr, fpr)
 
             auroc, aupr, fpr = get_measures(stacked["top_k_cos_matrix_true"], stacked["top_k_cos_matrix_false"])
             print(f"{'[Local Score]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}")
-            np.save(f"storage/local_score_result{suffix}.npy",
+            np.save(run_dir / "storage" / f"local_score_result{suffix}.npy",
                     {"true_scores": stacked["top_k_cos_matrix_true"], "false_scores": stacked["top_k_cos_matrix_false"]})
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "Local Score", auroc, aupr, fpr)
@@ -300,7 +304,7 @@ def main():
             auroc, aupr, fpr = get_measures(
                 stacked["calibrated_local_true"], stacked["calibrated_local_false"])
             print(f"{'[Calibrated Local]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}")
-            np.save(f"storage/calibrated_local_result{suffix}.npy",
+            np.save(run_dir / "storage" / f"calibrated_local_result{suffix}.npy",
                     {"true_scores": stacked["calibrated_local_true"],
                      "false_scores": stacked["calibrated_local_false"]})
             if (i + 1) == len(coco_gt):
@@ -325,7 +329,7 @@ def main():
 
             auroc, aupr, fpr = get_measures(stacked["svar_true"], stacked["svar_false"])
             print(f"{'[SVAR]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}")
-            np.save(f"storage/svar_result{suffix}.npy",
+            np.save(run_dir / "storage" / f"svar_result{suffix}.npy",
                     {"true_scores": stacked["svar_true"], "false_scores": stacked["svar_false"]})
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "SVAR", auroc, aupr, fpr)

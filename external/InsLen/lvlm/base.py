@@ -38,6 +38,7 @@ GENERATE_OUTPUT_KEYS = (
     "vq_hidden_states",     # Tensor [layer, 1, token_len, dim]
     "answer_hidden_states",  # Tensor [token_len, layer, dim]
     "answer_attentions",    # List[Tensor [layer, head, 1, seq_len]]
+    "first_token_attention",  # Tensor [layer, head, 1, seq_len]: step that generates answer token 0
 )
 
 
@@ -65,6 +66,9 @@ class BaseLVLM(ABC):
 
     def __init__(self, args):
         self.version = args.lvlm
+        # No model may be loaded onto an unauthorized GPU (idempotent; see util.runtime).
+        from util.runtime import require_authorized_gpus
+        require_authorized_gpus()
         self.build_model(args)
 
     @abstractmethod

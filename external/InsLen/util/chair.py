@@ -7,7 +7,8 @@ Modified by: Maxlinn
 2. integrate synonyms.txt to make the script standalone.
 3. remove machine-translation based metrics BLEU-n, CIDEr, ROGUE
 4. add new metric Recall, which represents the node words(i.e. lemmas of objects) coverage overall.
-5. add pickle cache mechanism to make it fast for repetitive evaluations.
+5. add a cache mechanism to make it fast for repetitive evaluations
+   (JSON; the original pickle cache is only readable through a strict allow-list loader).
 '''
 
 
@@ -17,7 +18,9 @@ import nltk
 import json
 import argparse
 import tqdm
+import io
 import pickle
+import hashlib
 from collections import defaultdict
 
 import inflect
@@ -155,6 +158,12 @@ class CHAIR(object):
 
         self.coco_path = coco_path
 
+        self._init_tables()
+        self.get_annotations()
+
+    def _init_tables(self):
+        '''Synonym / double-word tables (deterministic, independent of the annotations).'''
+
         #read in synonyms
         synonyms = synonyms_txt.splitlines()
         synonyms = [s.strip().split(', ') for s in synonyms]
@@ -187,8 +196,32 @@ class CHAIR(object):
         self.double_word_dict['bow tie'] = 'tie'
         self.double_word_dict['toilet seat'] = 'toilet'
         self.double_word_dict['wine glas'] = 'wine glass'
-        
-        self.get_annotations()
+
+    @classmethod
+    def from_imid_to_objects(cls, imid_to_objects, coco_path=None):
+        '''Build an evaluator from precomputed ground-truth objects without COCO files.'''
+        self = cls.__new__(cls)
+        self.coco_path = coco_path
+        self._init_tables()
+        self.imid_to_objects = {int(k): set(v) for k, v in imid_to_objects.items()}
+        return self
+
+    def save_cache(self, path):
+        '''Write the ground-truth objects as JSON (atomic; safe under concurrent runs).'''
+        payload = {'format': CACHE_FORMAT,
+                   'imid_to_objects': {str(k): sorted(v) for k, v in self.imid_to_objects.items()}}
+        tmp = '%s.%d.tmp' % (path, os.getpid())
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(payload, f)
+        os.replace(tmp, path)
+
+    @classmethod
+    def load_cache(cls, path):
+        with open(path, encoding='utf-8') as f:
+            payload = json.load(f)
+        if not isinstance(payload, dict) or payload.get('format') != CACHE_FORMAT:
+            raise ValueError('%s is not a CHAIR JSON cache' % path)
+        return cls.from_imid_to_objects(payload['imid_to_objects'])
 
     def _load_generated_captions_into_evaluator(self, cap_file, image_id_key, caption_key):
 
@@ -217,23 +250,32 @@ class CHAIR(object):
         double_words = []
         idxs = []
         while i < len(words):
-           idxs.append(i) 
            double_word = ' '.join(words[i:i+2])
            if double_word in self.double_word_dict: 
-               double_words.append(self.double_word_dict[double_word])
+               mapped = self.double_word_dict[double_word]
+               # "baby bird" -> "bird", "bow tie" -> "tie": the object is the 2nd token
+               second = i + 1 < len(words) and mapped == words[i+1] and mapped != words[i]
+               idxs.append(i + 1 if second else i)
+               double_words.append(mapped)
                i += 2
            else:
+               idxs.append(i)
                double_words.append(words[i])
                i += 1
         words = double_words
     
         #toilet seat is not chair (sentences like "the seat of the toilet" will fire for "chair" if we do not include this line)
-        if ('toilet' in words) & ('seat' in words): words = [word for word in words if word != 'seat']
+        #(idxs must be filtered together with words so they stay aligned)
+        if ('toilet' in words) & ('seat' in words):
+            kept = [(word, idx) for word, idx in zip(words, idxs) if word != 'seat']
+            words = [word for word, _ in kept]
+            idxs = [idx for _, idx in kept]
     
         #get synonyms for all words in the caption
-        idxs = [idxs[idx] for idx, word in enumerate(words) \
-                if word in set(self.mscoco_objects)]
-        words = [word for word in words if word in set(self.mscoco_objects)]
+        object_set = set(self.mscoco_objects)
+        kept = [(word, idx) for word, idx in zip(words, idxs) if word in object_set]
+        words = [word for word, _ in kept]
+        idxs = [idx for _, idx in kept]
         node_words = []
         for word in words:
             node_words.append(self.inverse_synonym_dict[word])
@@ -436,7 +478,75 @@ def load_generated_captions(cap_file, image_id_key:str, caption_key:str):
        
     return caps, imids
 
-def save_hallucinated_words(cap_file, cap_dict): 
+CACHE_FORMAT = 'inslen-chair-cache-v1'
+
+# SHA-256 of the legacy pickle shipped in this repository (chair.pkl). Its opcodes were
+# audited statically (pickletools, no unpickling): the only globals it references are
+# __main__.CHAIR, collections.defaultdict and builtins.list.
+LEGACY_CHAIR_PKL_SHA256 = '73ce11225febb97df38c5bfad60b3ff6cc25852e9df9a1330673155b4be851c3'
+
+_LEGACY_ALLOWED_GLOBALS = {
+    ('collections', 'defaultdict'): defaultdict,
+    ('builtins', 'list'): list,
+    ('builtins', 'set'): set,
+    ('builtins', 'dict'): dict,
+}
+
+
+class _LegacyCHAIRUnpickler(pickle.Unpickler):
+    """Allow-list unpickler: resolves nothing except CHAIR and plain containers,
+    so a tampered file cannot import or call anything else."""
+
+    def find_class(self, module, name):
+        if name == 'CHAIR' and module in ('__main__', 'util.chair', 'chair'):
+            return CHAIR
+        try:
+            return _LEGACY_ALLOWED_GLOBALS[(module, name)]
+        except KeyError:
+            raise pickle.UnpicklingError('forbidden global in legacy CHAIR pickle: %s.%s' % (module, name))
+
+
+def load_legacy_chair_pickle(path):
+    """Read the legacy chair.pkl through the allow-list, after pinning its SHA-256."""
+    with open(path, 'rb') as f:
+        raw = f.read()
+    if hashlib.sha256(raw).hexdigest() != LEGACY_CHAIR_PKL_SHA256:
+        raise RuntimeError(
+            '%s does not match the audited legacy chair.pkl (sha256 mismatch); refusing to unpickle it. '
+            'Rebuild the cache from the COCO annotations with `python -m util.chair --coco_path <dir> --cache chair.json`.'
+            % path)
+    legacy =_LegacyCHAIRUnpickler(io.BytesIO(raw)).load()
+    if not isinstance(legacy, CHAIR):
+        raise RuntimeError('legacy pickle did not contain a CHAIR object')
+    evaluator = CHAIR.from_imid_to_objects(legacy.imid_to_objects)
+    for attr in ('inverse_synonym_dict', 'double_word_dict'):
+        if getattr(legacy, attr, None) != getattr(evaluator, attr):
+            print('warning: %s in the legacy pickle differs from the current tables' % attr)
+    return evaluator
+
+
+def load_chair_evaluator(cache_path, legacy_pickle_path=None):
+    """Load the CHAIR evaluator from its JSON cache.
+
+    If only the legacy pickle exists it is read through the allow-list loader and
+    converted to JSON (atomic write, so concurrent runs are safe). Pickles are never
+    loaded with plain ``pickle.load``.
+    """
+    if os.path.exists(cache_path):
+        return CHAIR.load_cache(cache_path)
+    if legacy_pickle_path and os.path.exists(legacy_pickle_path):
+        evaluator = load_legacy_chair_pickle(legacy_pickle_path)
+        try:
+            evaluator.save_cache(cache_path)
+            print('[chair] converted %s -> %s (JSON); the pickle is no longer needed' % (legacy_pickle_path, cache_path))
+        except OSError as exc:
+            print('[chair] could not write JSON cache %s: %s' % (cache_path, exc))
+        return evaluator
+    raise FileNotFoundError(
+        'CHAIR cache not found: %s (legacy pickle: %s). Rebuild it with '
+        '`python -m util.chair --coco_path <COCO annotations dir> --cache %s`.' % (cache_path, legacy_pickle_path, cache_path))
+
+def save_hallucinated_words(cap_file, cap_dict):
     with open(cap_file, 'w') as f:
         json.dump(cap_dict, f, indent=2, ensure_ascii=False)
 
@@ -458,8 +568,10 @@ if __name__ == '__main__':
     parser.add_argument("--caption_key", type=str, default="caption",
                         help="in each dict of cap_file, which key stores caption of the image.")
     
-    parser.add_argument("--cache", type=str, default="chair.pkl",
-                        help="pre inited CHAIR evaluator object, for fast loading.")
+    parser.add_argument("--cache", type=str, default="chair.json",
+                        help="JSON cache of the CHAIR ground-truth objects, for fast loading.")
+    parser.add_argument("--legacy_pickle", type=str, default="",
+                        help="optional legacy chair.pkl to convert (read through an allow-list, sha256-pinned).")
     parser.add_argument("--coco_path", type=str, default='coco_annotations',
                         help="only use for regenerating CHAIR evaluator object, will be ignored if uses cached evaluator.")
     
@@ -468,14 +580,15 @@ if __name__ == '__main__':
     
     args = parser.parse_args()
     
-    if args.cache and os.path.exists(args.cache):
-        evaluator = pickle.load(open(args.cache, 'rb'))
+    if args.cache and (os.path.exists(args.cache) or args.legacy_pickle):
+        evaluator = load_chair_evaluator(args.cache, args.legacy_pickle or None)
         print(f"loaded evaluator from cache: {args.cache}")
     else:
         print(f"cache not setted or not exist yet, building from scratch...")
         evaluator = CHAIR(args.coco_path)
-        pickle.dump(evaluator, open(args.cache, 'wb'))
-        print(f"cached evaluator to: {args.cache}")
+        if args.cache:
+            evaluator.save_cache(args.cache)
+            print(f"cached evaluator to: {args.cache}")
 
     cap_dict = evaluator.compute_chair(args.cap_file, args.image_id_key, args.caption_key) 
     

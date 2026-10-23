@@ -7,7 +7,8 @@ datasets:
     evaluator: coco
     val_dir: "${MSCOCO_VAL_DIR}"                 # dir with the val2014 images
     annotation: "coco_ground_truth.json"         # jsonl: {"image","image_id"} per line
-    chair_cache: "chair.pkl"
+    chair_cache: "chair.json"                    # JSON ground-truth cache (created on first run)
+    chair_cache_legacy_pickle: "chair.pkl"       # one-time import, read through an allow-list + sha256 pin
 
   Objects365:
     evaluator: object365

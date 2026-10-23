@@ -51,11 +51,21 @@ python evaluate.py --dataset MSCOCO --lvlm llava-1.5-7b-hf --num_data 300 --seed
 python evaluate.py --dataset Objects365 --lvlm llava-1.5-7b-hf --num_data 300 --seed 0
 ```
 
-Useful flags: `--num_data`, `--seed`, `--max_tokens`, `--inference_temp`,
-`--scale`, `-w`. Per-model detector settings live in `config/detectors.yaml`;
-per-dataset paths in `config/datasets.yaml`. Results go to `log/`, `figures/`
-and `storage/`. The model (`llava-hf/llava-1.5-7b-hf` by default) is downloaded
-automatically from Hugging Face.
+Useful flags: `--num_data`, `--seed`, `--max_tokens`, `--scale` (overrides the
+`scale` of the model in `config/detectors.yaml`), `--w` (GLSIM weight),
+`--output_root`, `--allow_missing_images`, `--preflight_only` (validate NLTK data,
+paths and sampled images without a GPU or model). Decoding is always greedy, so
+`--inference_temp`, `--sampling_temp`, `--sampling_time` and `--generate` are obsolete
+and ignored (with a warning). Per-model detector settings live in
+`config/detectors.yaml`; per-dataset paths in `config/datasets.yaml`.
+
+Each run writes to its own directory
+`outputs/<dataset>/<lvlm>/seed<S>_n<N>/<time>_<host>_pid<P>/` (`metrics.txt`,
+`config.json`, `samples.json`, `summary.json`, `figures/`, `storage/*.npz`), so
+different seeds, models or concurrent processes never overwrite each other.
+The program refuses to start unless `CUDA_VISIBLE_DEVICES` is set; on the shared server
+use `scripts/inslen_gpu.sh` and see `RUNBOOK.md` at the repository root.
+The model (`llava-hf/llava-1.5-7b-hf` by default) is downloaded from Hugging Face.
 
 ## Acknowledgements
 

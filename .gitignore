@@ -8,3 +8,5 @@
 /data/clevr
 CLAUDE.md
 /.venv/
+/scripts/gpu_uuids.env
+/dist/

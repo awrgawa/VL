@@ -5,6 +5,7 @@
 # Core ML framework: retain upstream PyTorch 2.8.0 with the CUDA 12.6 build.
 --extra-index-url https://download.pytorch.org/whl/cu126
 torch==2.8.0+cu126
+torchvision==0.23.0+cu126
 
 # Hugging Face: 4.57.0 was yanked for installation issues; use its first patch.
 transformers==4.57.1

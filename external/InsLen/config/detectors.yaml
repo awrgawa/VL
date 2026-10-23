@@ -23,6 +23,18 @@ detectors:
     context_num: 4
     layer_list: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
 
+  Qwen3-VL-8B-Instruct:
+    k: 16  # InsLen Appendix A.3
+    glsim_image_layer: 36  # TODO: GLSIM layers for Qwen3-VL are not given in the InsLen paper
+    glsim_text_layer: 34  # TODO: idem
+    ils_image_layer: 35  # InsLen Appendix A.3
+    ils_text_layer: 35  # InsLen Sec. 5.1: penultimate layer (35th for Qwen3-VL)
+    ils_instruction_layer: 35  # InsLen Sec. 5.1: penultimate layer (35th for Qwen3-VL)
+    scale: 0.1  # InsLen Sec. 5.1: tau = 10
+    bias: 2  # InsLen Sec. 5.1: alpha = 2
+    context_num: 4  # InsLen Sec. 5.1: m = 4
+    layer_list: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+
   llava-one-version1.5:
     k: 16
     glsim_image_layer: 36

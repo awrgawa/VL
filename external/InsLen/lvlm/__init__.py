@@ -6,8 +6,10 @@ entry to ``LVLM_MAP``.
 """
 
 from lvlm.LLaVA import LLaVA
+from lvlm.QwenVL3 import QwenVL3
 
 LVLM_MAP = {
     "llava-1.5-7b-hf": LLaVA,
     "llava-1.5-13b-hf": LLaVA,
+    "Qwen3-VL-8B-Instruct": QwenVL3,
 }

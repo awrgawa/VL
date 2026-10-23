@@ -1,0 +1,65 @@
+[project]
+name = "vl"
+version = "0.1.0"
+description = "CSED603 project: evaluating InsLen under false-premise prompts"
+requires-python = "==3.11.*"
+# Pins carried over from requirements.txt (based on external/InsLen/requirements.txt).
+dependencies = [
+    # Hugging Face: 4.57.0 was yanked for installation issues; use its first patch.
+    "transformers==4.57.1",
+    "accelerate==1.10.1",
+    "safetensors==0.7.0",
+    "tokenizers==0.22.2",
+    "huggingface-hub==0.36.0",
+    "sentencepiece==0.2.1",
+    "einops==0.8.1",
+    # Numerical / scientific
+    "numpy==2.0.2",
+    "scikit-learn==1.6.1",
+    "scipy==1.13.1",
+    "pandas==2.3.3",
+    # Vision / data: pycocotools added for COCO image/object annotation queries.
+    "pillow==11.3.0",
+    "pycocotools==2.0.10",
+    # NLP utilities (punkt_tab data must be downloaded once per env, see CLAUDE.md).
+    "nltk==3.9.2",
+    "inflect==7.5.0",
+    # Plotting
+    "matplotlib==3.9.4",
+    "seaborn==0.13.2",
+    # Config / misc
+    "pyyaml==6.0.3",
+    "tqdm==4.67.1",
+]
+
+# torch build is selected per machine through dependency groups:
+#   dev (no GPU): `uv sync` / `uv run ...` use the default `cpu` group
+#   GPU machine:  `uv sync --no-group cpu --group cu126`
+# torchvision is required by the Qwen3-VL processor (its video processor); 0.23.0 pairs with torch 2.8.0.
+[dependency-groups]
+cpu = ["torch==2.8.0", "torchvision==0.23.0"]
+cu126 = ["torch==2.8.0", "torchvision==0.23.0"]
+
+[tool.uv]
+default-groups = ["cpu"]
+conflicts = [[{ group = "cpu" }, { group = "cu126" }]]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", group = "cpu" },
+    { index = "pytorch-cu126", group = "cu126" },
+]
+torchvision = [
+    { index = "pytorch-cpu", group = "cpu" },
+    { index = "pytorch-cu126", group = "cu126" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true

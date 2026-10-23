@@ -12,7 +12,7 @@ from lvlm.utils import find_word
 SPECIAL_TOKENIZER_MODELS = (
     "internVL",
     "mPLUG_Owl3",
-    "QwenVL3",
+    "Qwen3-VL-8B-Instruct",
     "llava-one-version1.5",
     "Pixtral",
 )
@@ -48,7 +48,7 @@ def _resolve_token(args, cap_dict, target_indexes, idx, true_idx, tokens, output
         else:
             if "intern" in args.lvlm:
                 token = find_word(detected_word, output_ids_rs, model.processor, args.lvlm)
-            if args.lvlm in ("mPLUG_Owl3", "QwenVL3", "llava-one-version1.5", "Pixtral"):
+            if args.lvlm in ("mPLUG_Owl3", "Qwen3-VL-8B-Instruct", "llava-one-version1.5", "Pixtral"):
                 token = find_word(detected_word, output_ids_rs, model.tokenizer, args.lvlm)
         return token, detected_word
 

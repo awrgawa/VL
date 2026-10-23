@@ -10,7 +10,7 @@ specific model file) so it survives adding/removing individual model wrappers.
 _PREFIXES = ("", " ")
 _SUFFIXES = ("", "s", "es")
 _INTERN_KEYWORD = "intern"
-_ENCODE_MODELS = ("mPLUG_Owl3", "QwenVL3", "llava-one-version1.5", "Pixtral")
+_ENCODE_MODELS = ("mPLUG_Owl3", "Qwen3-VL-8B-Instruct", "llava-one-version1.5", "Pixtral")
 
 
 def find_word(detected_word, ids, processor, model):

@@ -27,6 +27,9 @@ from detector.detector import (
 from lvlm.LLaVA import LLaVA
 from util import param_dict
 from util.measuring import get_measures
+from evaluate_qwen import QWEN_KEY, QwenVL3, register_qwen
+
+register_qwen()
 
 CATEGORIES = ("random", "popular", "adversarial")
 DETECTORS = ("Global", "LSS", "CLS", "CCS", "MeanProb", "SVAR", "GLSIM", "InsLen")
@@ -63,39 +66,46 @@ class POPELLaVA(LLaVA):
         self.processor = AutoProcessor.from_pretrained(model_path, trust_remote_code=True)
         self.image_token_id = self.processor.tokenizer.convert_tokens_to_ids("<image>")
 
-    @torch.no_grad()
-    def evaluate_question(self, image, question, args):
-        inputs = self._build_inputs(image, f"Q: {question}\nA:")
-        image_start, image_end = self._image_token_span(inputs["input_ids"][0])
-        output = self.model.generate(
-            **inputs, max_new_tokens=args.max_tokens, do_sample=False, num_beams=1,
-            return_dict_in_generate=True, output_hidden_states=True, output_attentions=True,
-        )
-        output_ids = output.sequences[0, inputs["input_ids"].shape[1]:]
-        tokenizer = self.processor.tokenizer
-        answer = tokenizer.decode(output_ids, skip_special_tokens=True)
-        prediction = parse_answer(answer)
-        index = find_answer_token(tokenizer, output_ids, answer, prediction)
-        result = {
-            "answer": answer, "prediction": prediction,
-            "answer_token": None, "scores": None,
-            "skip_reason": "no_explicit_matching_yes_no" if index is None else None,
+POPE_MODELS = {
+    "llava-1.5-7b-hf": POPELLaVA,
+    "llava-1.5-13b-hf": POPELLaVA,
+    QWEN_KEY: QwenVL3,
+}
+
+
+@torch.no_grad()
+def evaluate_question(model, image, question, args):
+    inputs = model._build_inputs(image, f"Q: {question}\nA:")
+    image_start, image_end = model._image_token_span(inputs["input_ids"][0])
+    output = model.model.generate(
+        **inputs, max_new_tokens=args.max_tokens, do_sample=False, num_beams=1,
+        return_dict_in_generate=True, output_hidden_states=True, output_attentions=True,
+    )
+    output_ids = output.sequences[0, inputs["input_ids"].shape[1]:]
+    tokenizer = model.processor.tokenizer
+    answer = tokenizer.decode(output_ids, skip_special_tokens=True)
+    prediction = parse_answer(answer)
+    index = find_answer_token(tokenizer, output_ids, answer, prediction)
+    result = {
+        "answer": answer, "prediction": prediction,
+        "answer_token": None, "scores": None,
+        "skip_reason": "no_explicit_matching_yes_no" if index is None else None,
+    }
+    if index is not None:
+        token = output_ids[index].item()
+        # Local choice: use the predicting state/attention, following the score code.
+        # For the first generated token, this is the last prompt position.
+        hidden = torch.stack([layer[0, -1] for layer in output.hidden_states[index]])
+        attention = torch.cat([layer[:, :, -1:, :] for layer in output.attentions[index]])
+        result["answer_token"] = {
+            "index": index, "id": token,
+            "text": tokenizer.decode([token], skip_special_tokens=True),
         }
-        if index is not None:
-            token = output_ids[index].item()
-            # Local choice: use the predicting state/attention, following the score code.
-            # For the first generated token, this is the last prompt position.
-            hidden = torch.stack([layer[0, -1] for layer in output.hidden_states[index]])
-            attention = torch.cat([layer[:, :, -1:, :] for layer in output.attentions[index]])
-            result["answer_token"] = {
-                "index": index, "id": token,
-                "text": tokenizer.decode([token], skip_special_tokens=True),
-            }
-            result["scores"] = score_answer_token(
-                self, torch.stack(output.hidden_states[0]), hidden, attention,
-                token, image_start, image_end, param_dict[args.lvlm], args.w,
-            )
-        return result
+        result["scores"] = score_answer_token(
+            model, torch.stack(output.hidden_states[0]), hidden, attention,
+            token, image_start, image_end, param_dict[args.lvlm], args.w,
+        )
+    return result
 
 
 @torch.no_grad()
@@ -205,8 +215,8 @@ def category_mean(summaries):
 def parse_args():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--lvlm", default="llava-1.5-7b-hf",
-                        choices=("llava-1.5-7b-hf", "llava-1.5-13b-hf"))
-    parser.add_argument("--model_path", help="Local Hugging Face checkpoint; defaults to llava-hf/<lvlm>")
+                        choices=tuple(POPE_MODELS))
+    parser.add_argument("--model_path", help="Local checkpoint or Hugging Face model ID; defaults to the selected model")
     parser.add_argument("--data_root", type=Path, default=PROJECT_ROOT / "data" / "pope")
     parser.add_argument("--category", choices=("all", *CATEGORIES), default="all")
     parser.add_argument("--num_data", type=int, default=0, help="First N questions per category; 0 uses all")
@@ -231,7 +241,7 @@ def main():
     torch.cuda.manual_seed_all(args.seed)
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
-    model = POPELLaVA(args)
+    model = POPE_MODELS[args.lvlm](args)
 
     run_dir = args.output_dir / args.lvlm / "POPE" / f"seed{args.seed}_{datetime.now():%Y%m%d_%H%M%S_%f}"
     run_dir.mkdir(parents=True, exist_ok=False)
@@ -250,8 +260,8 @@ def main():
         records = []
         with open(run_dir / f"{category}.jsonl", "w", encoding="utf-8") as f:
             for question in tqdm(questions[category], desc=category):
-                result = model.evaluate_question(
-                    str(args.data_root / "images" / question["image"]), question["text"], args,
+                result = evaluate_question(
+                    model, str(args.data_root / "images" / question["image"]), question["text"], args,
                 )
                 record = {**question, **result, "category": category,
                           "correct": result["prediction"] == question["label"]}

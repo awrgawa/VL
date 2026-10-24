@@ -33,20 +33,21 @@ DETECTORS = ("Global", "LSS", "CLS", "CCS", "MeanProb", "SVAR", "GLSIM", "InsLen
 
 
 def parse_answer(answer):
-    # Same parsing rule as RUCAIBox/POPE/evaluate.py.
-    words = answer.split(".")[0].replace(",", "").split(" ")
-    return "no" if any(word in words for word in ("No", "no", "not")) else "yes"
+    # InsLen Appendix C: Yes present -> yes; otherwise no.
+    # Match a whole word, ignoring case and surrounding punctuation.
+    return "yes" if re.search(r"\byes\b", answer, re.IGNORECASE) else "no"
 
 
 def find_answer_token(tokenizer, output_ids, answer, prediction):
-    # Local choice: first Yes/No matching the parsed answer in sentence 1;
+    # Local choice: first Yes/No matching the parsed answer in the response;
     # use its first subtoken. Ground truth is not used for selection.
-    match = re.search(rf"\b{prediction}\b", answer.split(".")[0], re.IGNORECASE)
+    match = re.search(rf"\b{prediction}\b", answer, re.IGNORECASE)
     if match is None:
         return None
     for index in range(len(output_ids)):
         prefix = tokenizer.decode(output_ids[:index + 1], skip_special_tokens=True)
-        if len(prefix) > match.start():
+        # Incomplete UTF-8 tokens can temporarily inflate the decoded length.
+        if prefix.startswith(answer[:match.start() + 1]):
             return index
     return None
 
@@ -239,7 +240,8 @@ def main():
         "detector_config": param_dict[args.lvlm],
         "prompt": "Q: {question}\nA:",
         "positive_label": "correct answer (including correct No)",
-        "token_rule": "first explicit Yes/No matching POPE parsing in the first sentence; first subtoken",
+        "answer_rule": "case-insensitive whole-word Yes -> yes; otherwise no",
+        "token_rule": "first explicit Yes/No matching the parsed answer; first subtoken",
         "state_rule": "hidden state and attention predicting the selected token",
         "categories": {}, "category_mean": None,
     }

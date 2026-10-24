@@ -45,6 +45,9 @@ class QwenVL3(BaseLVLM):
             attn_implementation="eager",
         ).to(0).eval()
         self.processor = AutoProcessor.from_pretrained(model_path)
+        # InsLen leaves Qwen resolution unspecified; Qwen's 1,280-token example
+        # keeps saved eager attentions within a 48 GB GPU's memory.
+        self.processor.image_processor.size["longest_edge"] = 1280 * 32 * 32
         self.tokenizer = self.processor.tokenizer
         self.image_token_id = self.processor.image_token_id
 

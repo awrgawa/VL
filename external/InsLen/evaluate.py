@@ -87,7 +87,7 @@ def parse_args():
     parser.add_argument("--max_tokens", type=int, default=512)
     parser.add_argument("--generate", type=bool, default=True)
     parser.add_argument("--num_data", type=int, default=5000)  # InsLen Sec. 5.1
-    parser.add_argument("--w", type=float, default=0.6)  # GLSIM Table 5
+    parser.add_argument("--w", type=float, default=0.5)
     parser.add_argument("--scale", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--output_dir", type=Path, default=REPO_ROOT.parents[1] / "results",
@@ -318,7 +318,7 @@ def main():
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "GLSIM", auroc, aupr, fpr)
 
-            w = 0.6  # InsLen Eq. 8: CLS weight 0.4, CCS weight 0.6
+            w = 0.4
             auroc, aupr, fpr = get_measures(
                 (1 - w) * stacked["calibrated_local_true"] + w * stacked["context_consistency_true"],
                 (1 - w) * stacked["calibrated_local_false"] + w * stacked["context_consistency_false"],

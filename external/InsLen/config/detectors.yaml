@@ -1,11 +1,11 @@
 detectors:
   llava-1.5-13b-hf:
     k: 32
-    glsim_image_layer: 40  # GLSIM Table 5
-    glsim_text_layer: 38  # GLSIM Table 5
-    ils_image_layer: 32  # InsLen Appendix A.3
-    ils_text_layer: 39  # InsLen Sec. 5.1: penultimate layer
-    ils_instruction_layer: 39  # InsLen Sec. 5.1: penultimate layer
+    glsim_image_layer: 32
+    glsim_text_layer: 31
+    ils_image_layer: 24
+    ils_text_layer: 32
+    ils_instruction_layer: 22
     scale: 0.1
     bias: 2
     context_num: 4
@@ -15,9 +15,9 @@ detectors:
     k: 32
     glsim_image_layer: 32
     glsim_text_layer: 31
-    ils_image_layer: 32  # InsLen Appendix A.3
-    ils_text_layer: 31  # InsLen Sec. 5.1: penultimate layer
-    ils_instruction_layer: 31  # InsLen Sec. 5.1: penultimate layer
+    ils_image_layer: 24
+    ils_text_layer: 32
+    ils_instruction_layer: 22
     scale: 0.1
     bias: 2
     context_num: 4
@@ -27,12 +27,12 @@ detectors:
     k: 16
     glsim_image_layer: 36
     glsim_text_layer: 34
-    ils_image_layer: 35  # InsLen Appendix A.3
-    ils_text_layer: -2  # InsLen Sec. 5.1: penultimate layer
-    ils_instruction_layer: -2  # InsLen Sec. 5.1: penultimate layer
+    ils_image_layer: 36
+    ils_text_layer: 34
+    ils_instruction_layer: -1
     scale: 0.1
     bias: 2
-    context_num: 4  # InsLen Sec. 5.1
+    context_num: 5
     layer_list: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
 
 detectors_spatial:

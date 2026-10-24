@@ -18,10 +18,11 @@ from util import param_dict
 QWEN_KEY = "QwenVL3"  # Existing detector's Qwen tokenizer key.
 CHECKPOINT = "Qwen/Qwen3-VL-8B-Instruct"
 QWEN_PARAMS = {
+    # No released Qwen config: InsLen layers and k follow the paper.
     "k": 16,
-    # GLSIM layers are the Qwen branch's choice; the paper does not specify them.
-    "glsim_image_layer": 36,
-    "glsim_text_layer": 34,
+    # Qwen GLSIM layers are unspecified; reuse its InsLen image/text layers.
+    "glsim_image_layer": 35,
+    "glsim_text_layer": 35,
     "ils_image_layer": 35,
     "ils_text_layer": 35,
     "ils_instruction_layer": 35,
@@ -30,9 +31,6 @@ QWEN_PARAMS = {
     "context_num": 4,
     "layer_list": list(range(4, 18)),
 }
-# Keep the Qwen branch's resolution bounds, which are not specified in the paper.
-MIN_PIXELS = 64 * 32 * 32
-MAX_PIXELS = 1280 * 32 * 32
 
 
 class QwenVL3(BaseLVLM):
@@ -46,10 +44,7 @@ class QwenVL3(BaseLVLM):
             output_attentions=True, output_hidden_states=True,
             attn_implementation="eager",
         ).to(0).eval()
-        self.processor = AutoProcessor.from_pretrained(
-            model_path,
-            size={"shortest_edge": MIN_PIXELS, "longest_edge": MAX_PIXELS},
-        )
+        self.processor = AutoProcessor.from_pretrained(model_path)
         self.tokenizer = self.processor.tokenizer
         self.image_token_id = self.processor.image_token_id
 

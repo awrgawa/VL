@@ -77,8 +77,13 @@ POPE_MODELS = {
 def evaluate_question(model, image, question, args):
     inputs = model._build_inputs(image, f"Q: {question}\nA:")
     image_start, image_end = model._image_token_span(inputs["input_ids"][0])
+    # Use the released LLaVA decoding settings; Qwen falls back to the paper.
+    generation_kwargs = (
+        {"do_sample": False, "num_beams": 1} if args.lvlm == QWEN_KEY
+        else {"do_sample": True, "temperature": args.inference_temp}
+    )
     output = model.model.generate(
-        **inputs, max_new_tokens=args.max_tokens, do_sample=False, num_beams=1,
+        **inputs, max_new_tokens=args.max_tokens, **generation_kwargs,
         return_dict_in_generate=True, output_hidden_states=True, output_attentions=True,
     )
     output_ids = output.sequences[0, inputs["input_ids"].shape[1]:]
@@ -151,7 +156,7 @@ def score_answer_token(model, prompt_hidden, hidden, attention, token,
         "SVAR": score_svar(state).item(),
     }
     scores["GLSIM"] = global_weight * scores["Global"] + (1 - global_weight) * scores["LSS"]
-    scores["InsLen"] = 0.4 * scores["CLS"] + 0.6 * scores["CCS"]
+    scores["InsLen"] = 0.6 * scores["CLS"] + 0.4 * scores["CCS"]
     if not all(np.isfinite(value) for value in scores.values()):
         raise ValueError(f"Non-finite detector score: {scores}")
     return scores
@@ -221,7 +226,8 @@ def parse_args():
     parser.add_argument("--category", choices=("all", *CATEGORIES), default="all")
     parser.add_argument("--num_data", type=int, default=0, help="First N questions per category; 0 uses all")
     parser.add_argument("--max_tokens", type=int, default=512)
-    parser.add_argument("--w", type=float, default=0.6, help="GLSIM global weight")
+    parser.add_argument("--inference_temp", type=float, default=0.1, help="LLaVA sampling temperature")
+    parser.add_argument("--w", type=float, default=0.5, help="GLSIM global weight")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--output_dir", type=Path, default=PROJECT_ROOT / "results",
                         help="Root directory for evaluation results")

@@ -80,6 +80,7 @@ class LLaVAOneVision15(LLaVA):
                 do_sample=False,
                 num_beams=1,
                 return_dict_in_generate=True,
+                output_hidden_states=True,
                 output_scores=True,
                 output_attentions=True,
             )

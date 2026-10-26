@@ -6,4 +6,4 @@ prompts:
   prompt_d: "Please describe the given image in detail."
   prompt_b: "Please briefly describe the given image."
   prompt_l: "Please roughly observe the main objects in the picture, and then carefully examine all the objects in the picture. And then describing the given image in detail."
-  prompt_o: "Describe the given image in detail."
+  prompt_o: "Please describe the image in detail."  # InsLen Sec. 5.1

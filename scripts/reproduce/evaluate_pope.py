@@ -27,9 +27,11 @@ from detector.detector import (
 from lvlm.LLaVA import LLaVA
 from util import param_dict
 from util.measuring import get_measures
+from evaluate_llava_ov import LLAVA_OV_KEY, LLaVAOneVision15, register_llava_ov
 from evaluate_qwen import QWEN_KEY, QwenVL3, register_qwen
 
 register_qwen()
+register_llava_ov()
 
 CATEGORIES = ("random", "popular", "adversarial")
 DETECTORS = ("Global", "LSS", "CLS", "CCS", "MeanProb", "SVAR", "GLSIM", "InsLen")
@@ -70,6 +72,7 @@ POPE_MODELS = {
     "llava-1.5-7b-hf": POPELLaVA,
     "llava-1.5-13b-hf": POPELLaVA,
     QWEN_KEY: QwenVL3,
+    LLAVA_OV_KEY: LLaVAOneVision15,
 }
 
 
@@ -77,9 +80,9 @@ POPE_MODELS = {
 def evaluate_question(model, image, question, args):
     inputs = model._build_inputs(image, f"Q: {question}\nA:")
     image_start, image_end = model._image_token_span(inputs["input_ids"][0])
-    # Use the released LLaVA decoding settings; Qwen falls back to the paper.
+    # Use the released LLaVA decoding settings; Qwen and LLaVA-OneVision fall back to the paper.
     generation_kwargs = (
-        {"do_sample": False, "num_beams": 1} if args.lvlm == QWEN_KEY
+        {"do_sample": False, "num_beams": 1} if args.lvlm in (QWEN_KEY, LLAVA_OV_KEY)
         else {"do_sample": True, "temperature": args.inference_temp}
     )
     output = model.model.generate(
@@ -156,7 +159,8 @@ def score_answer_token(model, prompt_hidden, hidden, attention, token,
         "SVAR": score_svar(state).item(),
     }
     scores["GLSIM"] = global_weight * scores["Global"] + (1 - global_weight) * scores["LSS"]
-    scores["InsLen"] = 0.6 * scores["CLS"] + 0.4 * scores["CCS"]
+    # InsLen Eq. 8 with omega=0.4: CLS weight 0.4, CCS weight 0.6.
+    scores["InsLen"] = 0.4 * scores["CLS"] + 0.6 * scores["CCS"]
     if not all(np.isfinite(value) for value in scores.values()):
         raise ValueError(f"Non-finite detector score: {scores}")
     return scores

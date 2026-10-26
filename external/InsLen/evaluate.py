@@ -318,7 +318,7 @@ def main():
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "GLSIM", auroc, aupr, fpr)
 
-            w = 0.4
+            w = 0.6  # InsLen Eq. 8 with omega=0.4: CLS weight 0.4, CCS weight 0.6
             auroc, aupr, fpr = get_measures(
                 (1 - w) * stacked["calibrated_local_true"] + w * stacked["context_consistency_true"],
                 (1 - w) * stacked["calibrated_local_false"] + w * stacked["context_consistency_false"],

@@ -176,35 +176,49 @@ def _context_terms(token_question_probs, question_embeddings, detected_embedding
 # s. Only the lens changes; embeddings for cosines / distances stay raw.
 # ---------------------------------------------------------------------------
 
-def _lens_logits(model, hidden_states, layer, normalize):
-    """Lens logits of one prompt layer, kept on the GPU (``[seq, vocab]``)."""
-    hidden = hidden_states[layer, 0]
+def _lens_probs(model, hidden_states, layer, positions, normalize, scales, chunk=256):
+    """``{scale: token -> softmax(scale * W_u h)[:, token]}`` over ``positions``.
+
+    Only the per-position log-normalizers are kept: the full ``[positions,
+    vocab]`` logits are computed chunk by chunk and freed, and the logits of
+    a token are recomputed from its ``W_u`` row when it is queried.
+    """
+    hidden = hidden_states[layer, 0, positions]
     # Applied to every layer, the last included: with transformers 4.57.1,
     # Qwen3-VL's hidden_states[-1] is the last layer's output before its norm.
     if normalize:
         hidden = model.lens_norm(hidden)
+    lm_head = model.model.lm_head
     with torch.inference_mode():
-        return model.model.lm_head(hidden)
+        log_norms = {scale: [] for scale in scales}
+        for part in hidden.split(chunk):
+            logits = lm_head(part).float()
+            for scale in scales:
+                log_norms[scale].append(torch.logsumexp(scale * logits, dim=-1))
+        log_norms = {scale: torch.cat(values) for scale, values in log_norms.items()}
 
+    def probs(scale):
+        def token_probs(token):
+            logits = F.linear(hidden, lm_head.weight[token][None])[:, 0].float()
+            return (scale * logits - log_norms[scale]).exp()
+        return token_probs
 
-def _lens_probs(logits, scale):
-    """``token -> softmax(scale * logits)[:, token]`` without the full softmax."""
-    log_norm = torch.logsumexp(scale * logits.float(), dim=-1)
-    return lambda token: (scale * logits[:, token].float() - log_norm).exp()
+    return {scale: probs(scale) for scale in scales}
 
 
 def _build_lens_variants(model, hidden_states, image_start, image_end, image_layers,
                          instruction_layer, scales):
     """Return ``{name: (patch_probs_by_layer, instruction_probs)}`` for the 2x2xS grid."""
+    image_positions, instruction_positions = slice(image_start, image_end + 1), slice(image_end + 1, None)
     patch, instruction = {}, {}
     for normalize in (False, True):
         for layer in image_layers:
-            logits = _lens_logits(model, hidden_states, layer, normalize)[image_start:image_end + 1]
+            probs = _lens_probs(model, hidden_states, layer, image_positions, normalize, scales)
             for scale in scales:
-                patch[normalize, layer, scale] = _lens_probs(logits, scale)
-        logits = _lens_logits(model, hidden_states, instruction_layer, normalize)[image_end + 1:]
+                patch[normalize, layer, scale] = probs[scale]
+        probs = _lens_probs(model, hidden_states, instruction_layer, instruction_positions, normalize, scales)
         for scale in scales:
-            instruction[normalize, scale] = _lens_probs(logits, scale)
+            instruction[normalize, scale] = probs[scale]
     variants = {}
     for patch_norm, instruction_norm, scale in product((False, True), (False, True), scales):
         name = (f"patch-{'norm' if patch_norm else 'raw'}"

@@ -171,6 +171,46 @@ def _write_metric_row(f, name, auroc, aupr, fpr):
     f.flush()
 
 
+def _report_lens_ablation(stacked, storage_dir, suffix, metric_file, glsim_w, inslen_w, scale):
+    """Save the lens-ablation scores and, on the last image, log their metrics.
+
+    Variant arrays are aligned with the baseline ones (same objects, same
+    order). GLSIM and InsLen are rebuilt from the variant LSS / CLS / CCS with
+    the baseline weights; Global does not use the lens.
+    """
+    variants = sorted({key.split("@")[1] for key in stacked if key.startswith("lens@")})
+    if not variants:
+        return
+    reference = f"patch-raw_instr-raw_s{scale:g}"
+    for variant in variants:
+        scores = {
+            name: (stacked[f"lens@{variant}@{name}_true"], stacked[f"lens@{variant}@{name}_false"])
+            for name in ("LSS", "Cafe", "CLS", "CCS", "MeanProb")
+        }
+        scores["GLSIM"] = tuple(glsim_w * stacked[f"global_cos_matrix_{label}"] + (1 - glsim_w) * lss
+                                for label, lss in zip(("true", "false"), scores["LSS"]))
+        scores["InsLen"] = tuple((1 - inslen_w) * cls + inslen_w * ccs
+                                 for cls, ccs in zip(scores["CLS"], scores["CCS"]))
+        np.save(storage_dir / f"lens_ablation_{variant}{suffix}.npy",
+                {name: {"true_scores": true, "false_scores": false} for name, (true, false) in scores.items()})
+        if metric_file is None:
+            continue
+        metric_file.write(f"[lens {variant}]\n")
+        for name in ("LSS", "GLSIM", "Cafe", "CLS", "CCS", "MeanProb", "InsLen"):
+            _write_metric_row(metric_file, name, *get_measures(*scores[name]))
+
+    # Sanity check: the raw lens at the configured scale must match the baseline.
+    if metric_file is not None and reference in variants:
+        diff = max(
+            np.abs(stacked[f"lens@{reference}@{name}_{label}"] - stacked[f"{baseline}_{label}"]).max()
+            for name, baseline in (("LSS", "top_k_cos_matrix"), ("CLS", "calibrated_local"),
+                                   ("CCS", "context_consistency"), ("MeanProb", "mean_prob_matrix"))
+            for label in ("true", "false")
+        )
+        print(f"[lens ablation] max |{reference} - baseline| = {diff:.2e}")
+        metric_file.write(f"lens check: max |{reference} - baseline| = {diff:.2e}\n")
+
+
 def build_dataset(args):
     """Return ``(val_dir, coco_data, evaluator, question)`` for the benchmark.
 
@@ -262,7 +302,7 @@ def main():
         )
 
         for key, value in scores.items():
-            accumulators[key] += value
+            accumulators.setdefault(key, []).extend(value)  # lens@* keys appear on first use
 
         suffix = f"_temp_0.01_{args.lvlm}_{args.dataset}_seed{args.seed}_{run_stamp}"
         if (i + 1) % 10 == 0 or (i + 1) == len(coco_gt):
@@ -333,6 +373,10 @@ def main():
                     {"true_scores": stacked["svar_true"], "false_scores": stacked["svar_false"]})
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "SVAR", auroc, aupr, fpr)
+
+            _report_lens_ablation(stacked, run_dir / "storage", suffix,
+                                  metric_file if (i + 1) == len(coco_gt) else None,
+                                  args.w, w, param_dict[args.lvlm].get("scale", 0.1))
 
     # ---- metric log footer (timing) --------------------------------------
     run_end = time.time()

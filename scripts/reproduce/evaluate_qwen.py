@@ -30,6 +30,10 @@ QWEN_PARAMS = {
     "bias": 2,
     "context_num": 4,
     "layer_list": list(range(4, 18)),
+    # Lens-normalization ablation (raw vs final-RMSNorm lens on patches and
+    # instructions), scored alongside the baseline at each of these scales.
+    # Set to None to disable it.
+    "lens_ablation_scales": [0.01, 0.1, 1.0],
 }
 
 
@@ -49,6 +53,7 @@ class QwenVL3(BaseLVLM):
         # keeps saved eager attentions within a 48 GB GPU's memory.
         self.processor.image_processor.size["longest_edge"] = 1280 * 32 * 32
         self.tokenizer = self.processor.tokenizer
+        self.lens_norm = self.model.model.language_model.norm  # final RMSNorm, for the lens ablation
         self.image_token_id = self.processor.image_token_id
 
     def _build_inputs(self, image, question):

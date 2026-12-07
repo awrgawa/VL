@@ -1,5 +1,6 @@
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from itertools import product
 
 import numpy as np
 import torch
@@ -158,6 +159,98 @@ def _top_k_cos(token, detected_norm, image_embeddings, softmax_probs_raw, k, num
     return cos_sim_k.mean(dim=-1)
 
 
+def _context_terms(token_question_probs, question_embeddings, detected_embedding, context_num):
+    """CCS context block: mean prob of the top-m instruction tokens and the
+    relative distance between the word and their mean embedding (Eq. 6-7)."""
+    context_probs, context_index = torch.topk(token_question_probs, dim=0, k=context_num)
+    context_embeddings = question_embeddings[:, context_index, :].mean(dim=1)
+    diff_embeddings = (detected_embedding - context_embeddings).norm(dim=-1)
+    weighed_diff = diff_embeddings / detected_embedding.norm(dim=-1)
+    return context_probs.mean().reshape([1, 1]).cpu(), weighed_diff
+
+
+# ---------------------------------------------------------------------------
+# Lens-normalization ablation: re-apply the Logit Lens to the patch and
+# instruction embeddings as softmax(s * W_u h) ("raw", the released code) or
+# softmax(s * W_u RMSNorm(h)) ("norm", the model's final norm), for each scale
+# s. Only the lens changes; embeddings for cosines / distances stay raw.
+# ---------------------------------------------------------------------------
+
+def _lens_logits(model, hidden_states, layer, normalize):
+    """Lens logits of one prompt layer, kept on the GPU (``[seq, vocab]``)."""
+    hidden = hidden_states[layer, 0]
+    # Applied to every layer, the last included: with transformers 4.57.1,
+    # Qwen3-VL's hidden_states[-1] is the last layer's output before its norm.
+    if normalize:
+        hidden = model.lens_norm(hidden)
+    with torch.inference_mode():
+        return model.model.lm_head(hidden)
+
+
+def _lens_probs(logits, scale):
+    """``token -> softmax(scale * logits)[:, token]`` without the full softmax."""
+    log_norm = torch.logsumexp(scale * logits.float(), dim=-1)
+    return lambda token: (scale * logits[:, token].float() - log_norm).exp()
+
+
+def _build_lens_variants(model, hidden_states, image_start, image_end, image_layers,
+                         instruction_layer, scales):
+    """Return ``{name: (patch_probs_by_layer, instruction_probs)}`` for the 2x2xS grid."""
+    patch, instruction = {}, {}
+    for normalize in (False, True):
+        for layer in image_layers:
+            logits = _lens_logits(model, hidden_states, layer, normalize)[image_start:image_end + 1]
+            for scale in scales:
+                patch[normalize, layer, scale] = _lens_probs(logits, scale)
+        logits = _lens_logits(model, hidden_states, instruction_layer, normalize)[image_end + 1:]
+        for scale in scales:
+            instruction[normalize, scale] = _lens_probs(logits, scale)
+    variants = {}
+    for patch_norm, instruction_norm, scale in product((False, True), (False, True), scales):
+        name = (f"patch-{'norm' if patch_norm else 'raw'}"
+                f"_instr-{'norm' if instruction_norm else 'raw'}_s{scale:g}")
+        variants[name] = (
+            {layer: patch[patch_norm, layer, scale] for layer in image_layers},
+            instruction[instruction_norm, scale],
+        )
+    return variants
+
+
+def _lens_variant_scores(state, variant, glsim_image_embeddings, ils_image_embeddings,
+                        ils_question_embeddings, glsim_image_layer, glsim_text_layer,
+                        ils_image_layer, ils_text_layer, k, context_num, bias):
+    """Recompute the lens-dependent scores of one word under one lens variant."""
+    patch_probs, instruction_probs = variant
+    token = state.token
+
+    def top_k(image_layer, text_layer, image_embeddings):
+        token_prob = patch_probs[image_layer](token).cpu().numpy()[None, None]  # [1, 1, img_len]
+        return _top_k_cos(0, state.detected_embeddings_norm[text_layer],
+                          image_embeddings, token_prob, k, 1)
+
+    token_question_probs = instruction_probs(token)
+    mean_context_prob, weighed_diff = _context_terms(
+        token_question_probs, ils_question_embeddings,
+        state.detected_embeddings[ils_text_layer], context_num,
+    )
+    variant_state = replace(
+        state,
+        w=token_question_probs.max(),
+        top_k_cos_matrix=top_k(glsim_image_layer, glsim_text_layer, glsim_image_embeddings),
+        ils_top_k_cos_matrix=top_k(ils_image_layer, ils_text_layer, ils_image_embeddings),
+        mean_context_prob=mean_context_prob,
+        weighed_diff=weighed_diff,
+    )
+    scores = {
+        "LSS": score_top_k(variant_state),
+        "Cafe": variant_state.w.reshape([1, 1]),
+        "CLS": calibrated_local_score(variant_state),
+        "CCS": context_consistency_score(variant_state, bias),
+        "MeanProb": score_mean_prob(variant_state),
+    }
+    return {name: value.detach().float().cpu().reshape([1, 1]) for name, value in scores.items()}
+
+
 # ---------------------------------------------------------------------------
 # Per-word shared computation.
 # ---------------------------------------------------------------------------
@@ -221,17 +314,10 @@ def _build_word_state(
     )
 
     # ---- Context block (ILS family: ils instruction + ils text) ----
-    context_probs, context_index = torch.topk(
-        softmax_probs_question[:, token], dim=0, k=context_num
+    mean_context_prob, weighed_diff = _context_terms(
+        softmax_probs_question[:, token], ils_question_embeddings,
+        detected_embeddings[ils_text_layer], context_num,
     )
-    context_embeddings = ils_question_embeddings[:, context_index, :].mean(dim=1)
-
-    detected_embedding = detected_embeddings[ils_text_layer]
-    diff_embeddings = (detected_embedding - context_embeddings).norm(dim=-1)
-    detected_norm = detected_embedding.norm(dim=-1)
-    weighed_diff = diff_embeddings / detected_norm
-
-    mean_context_prob = context_probs.mean().reshape([1, 1]).cpu()
 
     # ---- SVAR (answer attention) ----
     if answer_attention == []:
@@ -291,6 +377,9 @@ def compute_scores(
     bias=4,  # llava: 1, internvl: 4
     layer_list=None,
     scale=0.1,
+    # Lens-normalization ablation: scales of the 2x2 (patch/instruction lens,
+    # raw/norm) grid. None disables it. Needs `model.lens_norm`.
+    lens_ablation_scales=None,
 ):
     """Compute GL_sim detection scores for one generated caption.
 
@@ -298,7 +387,8 @@ def compute_scores(
     Context-Consistency, Mean-Prob, SVAR) over every recalled and
     hallucinated word, and returns a dict with one list per score type, each
     containing the per-word scores for recalled (``*_true``) and hallucinated
-    (``*_false``) objects.
+    (``*_false``) objects. With ``lens_ablation_scales``, it also returns
+    ``lens@{variant}@{score}_{true|false}`` lists, aligned with the others.
     """
     if layer_list is None:
         layer_list = [i for i in range(4, 18)]
@@ -330,6 +420,13 @@ def compute_scores(
     ils_softmax_probs_question = _lm_head_probs(
         model, vq_hidden_states[ils_instruction_layer, 0, image_end + 1:], temperature
     )
+
+    lens_variants = {}
+    if lens_ablation_scales:
+        lens_variants = _build_lens_variants(
+            model, vq_hidden_states, image_start, image_end,
+            sorted({glsim_image_layer, ils_image_layer}), ils_instruction_layer, lens_ablation_scales,
+        )
 
     output_ids_rs = output_ids[answer_start:]
     cap_dict = evaluator.compute_hallucinations(img_id, final_ans, args)
@@ -394,5 +491,14 @@ def compute_scores(
                 matrices[f"context_consistency_{suffix}"].append(context_consistency_score(state, bias))
                 matrices[f"mean_prob_matrix_{suffix}"].append(score_mean_prob(state))
                 matrices[f"svar_{suffix}"].append(score_svar(state))
+
+                for name, variant in lens_variants.items():
+                    variant_scores = _lens_variant_scores(
+                        state, variant, glsim_image_embeddings, ils_image_embeddings,
+                        ils_question_embeddings, glsim_image_layer, glsim_text_layer,
+                        ils_image_layer, ils_text_layer, k, context_num, bias,
+                    )
+                    for score, value in variant_scores.items():
+                        matrices.setdefault(f"lens@{name}@{score}_{suffix}", []).append(value)
 
     return matrices

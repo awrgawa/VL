@@ -34,7 +34,7 @@ from detector.detector import compute_scores
 from lvlm import LVLM_MAP
 from util.chair import CHAIR
 from util.chair_object365 import Object365CHAIR
-from util import param_dict, QUESTIONS
+from util import param_dict, QUESTIONS, glsim_sweep
 
 warnings.filterwarnings("ignore")
 
@@ -211,6 +211,33 @@ def _report_lens_ablation(stacked, storage_dir, suffix, metric_file, glsim_w, in
         metric_file.write(f"lens check: max |{reference} - baseline| = {diff:.2e}\n")
 
 
+def _report_glsim_sweep(accumulators, stacked, run_dir, suffix, metric_file, params, glsim_w):
+    """Save the GLSIM sweep terms and, on the last image, run the sweep."""
+    layers = params.get("glsim_sweep_layers")
+    path = run_dir / "storage" / f"glsim_sweep{suffix}.npz"
+    if not layers or not glsim_sweep.save(path, accumulators, list(layers), params["k"]):
+        return
+    if metric_file is None:
+        return
+    data = glsim_sweep.load([path])
+    current = (params["glsim_text_layer"], params["glsim_image_layer"], glsim_w)
+
+    # Sanity check: at the current layers, the sweep's own code must give back
+    # the Global and LSS computed by the original detector code.
+    lines = []
+    if current[0] in data["layers"] and current[1] in data["layers"]:
+        t, i = data["layers"].index(current[0]), data["layers"].index(current[1])
+        reference_global = np.concatenate([stacked["global_cos_matrix_true"], stacked["global_cos_matrix_false"]])
+        reference_local = np.concatenate([stacked["top_k_cos_matrix_true"], stacked["top_k_cos_matrix_false"]])
+        diff = max(np.abs(data["G"][:, t, i] - reference_global.ravel()).max(),
+                   np.abs(data["L"][:, t, i] - reference_local.ravel()).max())
+        lines.append(f"glsim sweep check: max |sweep - reference| at the current layers = {diff:.2e}")
+
+    lines += glsim_sweep.report(data, current, run_dir / "figures" / f"glsim_sweep{suffix}.png")
+    print("\n".join(lines))
+    metric_file.write("\n".join(lines) + "\n")
+
+
 def build_dataset(args):
     """Return ``(val_dir, coco_data, evaluator, question)`` for the benchmark.
 
@@ -311,7 +338,7 @@ def main():
 
             stacked = {
                 key: torch.cat(accumulators[key], dim=0).detach().to(torch.float32).cpu().numpy()
-                for key in accumulators
+                for key in accumulators if not key.startswith("glsim_sweep")  # saved as .npz below
             }
 
             auroc, aupr, fpr = get_measures(stacked["mean_prob_matrix_true"], stacked["mean_prob_matrix_false"])
@@ -377,6 +404,11 @@ def main():
             _report_lens_ablation(stacked, run_dir / "storage", suffix,
                                   metric_file if (i + 1) == len(coco_gt) else None,
                                   args.w, w, param_dict[args.lvlm].get("scale", 0.1))
+
+            if (i + 1) % 500 == 0 or (i + 1) == len(coco_gt):
+                _report_glsim_sweep(accumulators, stacked, run_dir, suffix,
+                                    metric_file if (i + 1) == len(coco_gt) else None,
+                                    param_dict[args.lvlm], args.w)
 
     # ---- metric log footer (timing) --------------------------------------
     run_end = time.time()

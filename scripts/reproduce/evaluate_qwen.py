@@ -34,6 +34,10 @@ QWEN_PARAMS = {
     # instructions), scored alongside the baseline at each of these scales.
     # Set to None to disable it.
     "lens_ablation_scales": [0.01, 0.1, 1.0],
+    # GLSIM sweep: save Global / Local (with the k above) for every pair of
+    # these layers and run the sweep at the end (util/glsim_sweep.py).
+    # Set to None to disable it.
+    "glsim_sweep_layers": list(range(12, 37)),
 }
 
 

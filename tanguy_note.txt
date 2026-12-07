@@ -1,0 +1,25 @@
+I took the last version of the code ( main ) this is where Siyoon ran the last runs. However there was no wrapper that i wrote for qwen , just a evaluate_qwen file.
+So I continued on from main.
+
+
+Please test the ablation and the sweep runs on a smoke run before, because I couldn't test them on my machine. (like running on 20 images or something like that)
+
+For the normalisation ablation:
+- just do the smoke test and the next time you do a full evaluation, be sure this ablation is activated. (This ablation is totaly independent from the sweep, it can run together)
+
+(smoke run : python scripts/reproduce/evaluate_qwen.py --dataset MSCOCO --seed 0 --num_data 20) with the ablation activated in evaluate_qwen.py
+
+
+For the GLSIM sweep:
+
+- same, do a smoke run first
+- then a full evaluation on a dataset ( or just the half ? if its too long) 
+- Dont forget to disable the option after the run, since we dont need it anymore and it takes more memory than usual 
+
+My thoughts: 
+
+- If we decide to use the parameters from the GLSIM sweep, we should be aware that we should'nt compare the results with the others since we got the data from half of the image of the dataset.
+- To compare fairly, I think taht we could report all the methods (InsLen, LSS, ...) on the same test half, or tune on one dataset (for example MSCOCO) and apply the parameters to another one (like Objects365).
+
+
+If it works well you can merge it in the main. 

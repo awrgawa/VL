@@ -266,6 +266,41 @@ def _lens_variant_scores(state, variant, glsim_image_embeddings, ils_image_embed
 
 
 # ---------------------------------------------------------------------------
+# GLSIM sweep: Global and Local for every (text layer, image layer) pair of
+# the sweep range, with the raw lens and the configured k (shared with CLS), so
+# the GLSIM layers and w can be tuned offline (util/glsim_sweep.py).
+# ---------------------------------------------------------------------------
+
+def _build_glsim_sweep(model, hidden_states, image_start, image_end, layers, scale):
+    """Per-image tensors shared by every word: patch lens and normalized embeddings."""
+    patch_probs = {
+        layer: _lens_probs(model, hidden_states, layer, slice(image_start, image_end + 1), False, [scale])[scale]
+        for layer in layers
+    }
+    image_embeddings = F.normalize(hidden_states[layers, 0, image_start:image_end + 1], p=2, dim=-1)
+    question_final = F.normalize(hidden_states[layers, 0, -1], p=2, dim=-1)
+    return patch_probs, image_embeddings, question_final
+
+
+def _glsim_sweep_terms(state, sweep, layers, k):
+    """Return G and L ``[text, image]`` for one word.
+
+    Same convention as `_build_word_state`: Global = cos(last prompt token at
+    the text layer, word at the image layer); Local = mean cos(word at the
+    text layer, top-k lens patches at the image layer).
+    """
+    patch_probs, image_embeddings, question_final = sweep
+    word = state.detected_embeddings_norm[layers]                    # [layers, dim]
+    global_cos = question_final @ word.T                              # [text, image]
+    k = min(k, image_embeddings.shape[1])
+    local_cos = torch.stack([
+        (word @ image_embeddings[i, torch.topk(patch_probs[layer](state.token), k).indices].T).mean(dim=-1)
+        for i, layer in enumerate(layers)
+    ], dim=1)                                                         # [text, image]
+    return global_cos.float().cpu().half()[None], local_cos.float().cpu().half()[None]
+
+
+# ---------------------------------------------------------------------------
 # Per-word shared computation.
 # ---------------------------------------------------------------------------
 
@@ -394,6 +429,8 @@ def compute_scores(
     # Lens-normalization ablation: scales of the 2x2 (patch/instruction lens,
     # raw/norm) grid. None disables it. Needs `model.lens_norm`.
     lens_ablation_scales=None,
+    # GLSIM sweep: layers whose every (text, image) pair is saved. None disables it.
+    glsim_sweep_layers=None,
 ):
     """Compute GL_sim detection scores for one generated caption.
 
@@ -440,6 +477,13 @@ def compute_scores(
         lens_variants = _build_lens_variants(
             model, vq_hidden_states, image_start, image_end,
             sorted({glsim_image_layer, ils_image_layer}), ils_instruction_layer, lens_ablation_scales,
+        )
+
+    glsim_sweep = None
+    if glsim_sweep_layers:
+        glsim_sweep_layers = list(glsim_sweep_layers)
+        glsim_sweep = _build_glsim_sweep(
+            model, vq_hidden_states, image_start, image_end, glsim_sweep_layers, temperature,
         )
 
     output_ids_rs = output_ids[answer_start:]
@@ -514,5 +558,11 @@ def compute_scores(
                     )
                     for score, value in variant_scores.items():
                         matrices.setdefault(f"lens@{name}@{score}_{suffix}", []).append(value)
+
+                if glsim_sweep is not None:
+                    global_cos, local_cos = _glsim_sweep_terms(state, glsim_sweep, glsim_sweep_layers, k)
+                    matrices.setdefault(f"glsim_sweep_G_{suffix}", []).append(global_cos)
+                    matrices.setdefault(f"glsim_sweep_L_{suffix}", []).append(local_cos)
+                    matrices.setdefault(f"glsim_sweep_image_{suffix}", []).append(img_id)
 
     return matrices

@@ -1,9 +1,12 @@
-"""Evaluate object-hallucination detection on a chosen benchmark.
+"""Run the original InsLen caption evaluation for MSCOCO or Objects365.
 
-A single entry point: pick the benchmark with ``--dataset`` (MSCOCO or
-Objects365). It loads the dataset config from ``config/datasets.yaml``, runs the
-target LVLM to generate captions, applies the GL_sim / Instruction-Lens detector
-and reports AUROC / AUPR / FPR@95%TPR for each score type.
+Select a model wrapper with ``--lvlm`` and optionally pass a local checkpoint
+with ``--model-path``. The CLI loads the dataset YAML, generates captions, and
+scores object mentions with the configured detectors. Per-run outputs include
+predictions, detector scores, and AUROC, AUPR, and FPR at 95% TPR.
+
+The subset reproduction scripts also reuse the dataset loader. The
+false-premise experiments enter through ``scripts/reproduce/run_false_premise.py``.
 """
 
 import os
@@ -78,6 +81,7 @@ def parse_args():
         "--lvlm", type=str, default="llava-1.5-7b-hf",
         choices=list(LVLM_MAP.keys()),
     )
+    parser.add_argument("--model-path", type=Path, help="Use an explicit local model checkpoint")
     parser.add_argument(
         "--dataset", type=str, default="MSCOCO", choices=list(DATASETS.keys())
     )

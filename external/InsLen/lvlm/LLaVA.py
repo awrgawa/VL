@@ -1,8 +1,12 @@
-"""LLaVA-1.5 wrapper.
+"""Adapt a LLaVA-1.5 checkpoint to the InsLen evaluators.
 
-Loads a ``llava-hf/llava-1.5-*`` checkpoint and exposes :meth:`generate`, which
-runs sampling and returns the hidden states / attentions / token bookkeeping
-consumed by ``detector.detector.compute_scores``.
+Checkpoint resolution prefers the caller's explicit path, then the local model
+directory, then the Hugging Face model ID. The wrapper loads in evaluation
+mode on the first device visible to the process.
+
+``generate`` supplies the original caption evaluator with generated tokens,
+decoder states, attention, and image-token boundaries. The batched generation
+and replay scripts reuse the wrapper's chat template and image-token span.
 """
 
 import time
@@ -35,7 +39,9 @@ class LLaVA(BaseLVLM):
 
     def build_model(self, args):
         local_path = Path(__file__).resolve().parents[3] / "models" / self.version
-        model_name = str(local_path) if local_path.is_dir() else f"llava-hf/{self.version}"
+        model_name = getattr(args, "model_path", None) or (
+            str(local_path) if local_path.is_dir() else f"llava-hf/{self.version}"
+        )
         self.model = LlavaForConditionalGeneration.from_pretrained(
             model_name,
             torch_dtype=torch.float16,
@@ -44,7 +50,7 @@ class LLaVA(BaseLVLM):
             output_hidden_states=True,
             attn_implementation="eager",
             trust_remote_code=True,
-        ).to(0)
+        ).to(0).eval()
 
         self.processor = AutoProcessor.from_pretrained(model_name, trust_remote_code=True)
         tokenizer = self.processor.tokenizer

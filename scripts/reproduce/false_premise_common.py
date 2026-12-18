@@ -148,7 +148,7 @@ def _dataset_sha256(path):
     return digest.hexdigest()
 
 
-def _mscoco_split(seed, val_images, test_images, excluded_filenames):
+def _mscoco_split(seed, val_images, test_images, excluded_filenames, *, skip_sampling=()):
     root = PROJECT_ROOT / "data" / "mscoco"
     instances_path = root / "annotations" / "instances_val2014.json"
     captions_path = root / "annotations" / "captions_val2014.json"
@@ -163,9 +163,12 @@ def _mscoco_split(seed, val_images, test_images, excluded_filenames):
     eligible = sorted(image_id for image_id in present
                       if filenames[image_id] not in excluded_filenames)
     rng = random.Random(f"{seed}:mscoco")
-    if len(eligible) < val_images + test_images:
-        raise ValueError(f"MSCOCO only has {len(eligible)} eligible annotated images")
-    selected = rng.sample(eligible, val_images + test_images)
+    # Exclude old experiments from the new sample without changing the
+    # co-occurrence reference population that defines plausible negatives.
+    pool = [i for i in eligible if filenames[i] not in skip_sampling]
+    if len(pool) < val_images + test_images:
+        raise ValueError(f"MSCOCO only has {len(pool)} eligible annotated images")
+    selected = rng.sample(pool, val_images + test_images)
     selected_set = set(selected)
     vocabulary = mention_vocabulary("mscoco")
     canonical = {category: vocabulary.get(name, name) for category, name in classes.items()}

@@ -1,6 +1,6 @@
 # Experiment guide
 
-Run commands from the repository root. The [quick start](README.md#reproduce-the-main-results-on-cpu) uses the original evaluation records. [GPU inference](#gpu-inference) starts a new run and writes to `results/`.
+Run commands from the repository root. The [CPU replay](README.md#cpu-replay) uses the original evaluation records. [GPU inference](#gpu-inference) starts a new run and writes to `results/`.
 
 ## From the proposal to the final comparison
 
@@ -13,15 +13,22 @@ Run commands from the repository root. The [quick start](README.md#reproduce-the
 | Discovery · 9174 | 186 additional POPE images and 1,000 each from MSCOCO and Objects365. We compared wording, exchanged confidence terms and checked the token before the second name. | [Discovery runner](scripts/reproduce/run_false_premise_scale.py) · [Swap analysis](evidence/discovery.py) |
 | Final comparison · 9175 | We kept 1,000 new MSCOCO images separate from 2,838 reused images. Both modes use six prompts and the same detector settings per model across all datasets. | [Generation and scoring](scripts/reproduce/run_false_premise_final.py) · [Same-answer comparison](scripts/reproduce/run_s1s2_wide.py) |
 
-The proposal defined `G = AUROC(InsLen) − AUROC(local visual similarity)`. On the new images, switching from Conditional to Where changed this gap by −1.67 points with fixed answers and −3.34 with natural answers. LLaVA-1.5 went the other way. The more consistent failure occurred when the instruction repeated the target. InsLen lost ground on all nine discovery model–dataset combinations.
+The proposal defined `G = AUROC(InsLen) − AUROC(local visual similarity)`. On the new images, switching from Conditional to Where reduced this gap by 1.67 points on average with fixed answers and 3.34 with matched natural answers. On LLaVA-1.5, InsLen remained below local similarity, but its deficit shrank by 7.77 and 6.65 points, respectively. Switching from Conditional to Repeated lowered InsLen AUROC in all nine model–dataset combinations in the earlier study.
 
 ### Read the labels and score names
 
 - **Captions** use truthful object mentions as positives. **POPE reproduction** uses correct Yes and No answers as positives. We compute metrics in each of Random, Popular and Adversarial and average the three. Table 9 separates filtering to Yes replies with the pooled settings from tuning on Yes replies.
 - **Prompt experiments** use annotated object presence. A correct denial of an absent object has label 0. Each 9175 image contributes one present and one absent target. The six prompts are Conditional, Neutral, Where, Find, Repeated (`false_premise_2`) and Activity (`real_false_premise`).
 - **Natural answers** are scored at the first aligned mention. The evaluation covered 134,977 of 138,168 answers. A contrast uses targets scored under both questions. **Fixed answers** use teacher forcing and cover all 138,168 cases.
-- **Generic + CLS** (`Generic_CLS` or `V2`) multiplies the original local visual similarity by the maximum target probability under a generic description prompt. **S1** (`Inventory_CLS`) changes that prompt to an inventory request. **S2** (`Prefix_Full`) recomputes confidence and context similarity from the prefix ending just before the first target name. [These functions](scripts/reproduce/s1s2_math.py) implement the score combinations.
 - **Presentation terminology** follows the design experiment. Its initial S1 used `Inventory_Conf`, which retained both similarity terms. The final report compares the variants on common answers and calls `Inventory_CLS` S1. Both columns are in the replay.
+
+| Method | Output key | Scoring rule |
+|---|---|---|
+| Generic | `Generic_CLS` (also `V2`) | Local visual similarity × maximum token probability under the generic description prompt |
+| Inventory (S1) | `Inventory_CLS` | Same product under the inventory prompt |
+| Prefix (S2) | `Prefix_Full` | Both InsLen branches recomputed from the prefix before the first target mention |
+
+[Scoring equations](scripts/reproduce/s1s2_math.py) · [Fixed detector settings](scripts/reproduce/false_premise_settings.py)
 
 ## CPU analyses
 
@@ -37,13 +44,21 @@ python analysis/shuffle.py
 python analysis/shuffle.py --ordinary
 ```
 
-[Early results](evidence/early.py) reads stored estimates and computes the gaps and averages. The discovery replay uses saved similarity and probability terms to reconstruct four AUROCs in each of nine cells. The final replay reads dense ranks from [ranks.npz](analysis/ranks.npz). Positive integers preserve order and ties. Zero denotes a missing mention. Each array uses prompt order, sorted `pair_id` and method order. The [reference files](analysis/reference/) contain the three original manifests, the protocol and comparison results for verification.
+[Early results](evidence/early.py) reads stored estimates and computes the gaps and averages. The discovery replay uses saved similarity and probability terms to reconstruct four AUROCs for each model–dataset pair. The final replay checks 12,880 AUROC and average precision values across 23 methods. With `--intervals` it also verifies 112 paired intervals using 2,000 bootstrap draws.
+
+In the replay output, `fresh` denotes the 1,000 new MSCOCO images and `old` the 2,838 earlier images. See the [score names](#read-the-labels-and-score-names) for the method labels in the [results table](README.md#mscoco-results).
+
+The final replay reads dense ranks from [ranks.npz](analysis/ranks.npz). Positive integers preserve order and ties. Zero denotes a missing mention. Each array uses prompt order, sorted `pair_id` and method order. The [reference files](analysis/reference/) contain the three original manifests, the protocol and comparison results for verification.
 
 For intervals, resample images within each dataset and original cohort. Both targets and every model, answer mode, prompt and score share the same draws. Recompute each worst prompt in every draw. [bootstrap.py](analysis/bootstrap.py) independently checks 24 comparisons by counting weighted positive–negative pairs with half credit for ties.
 
 The shuffle test uses the stored confidence and similarity values for 1,663 fixed targets across 41 object names with both labels. Keeping similarity fixed, we take confidence from another example of the same name. The mean within-name S1 AUROC falls from 86.64 to 64.86 with 32 forced reassignments, or to 66.43 with 1,000 permutations that allow self-matches.
 
-The original journals are needed to rebuild these inputs with [extract.py](evidence/extract.py), `python evidence/discovery.py --export` or [export_ranks.py](analysis/export_ranks.py). The separate 436-image design evaluation and 900-question GLSim diagnostic survive as aggregate results in the course materials. Their per-example outputs and original programs were unavailable for this release.
+Rebuilding the inputs with [extract.py](evidence/extract.py), `python evidence/discovery.py --export` or [export_ranks.py](analysis/export_ranks.py) requires the original per-example logs. The course materials give aggregate results for the 436-image design study and the 900-question GLSim pilot. Neither set of per-example outputs is available here.
+
+## Earlier implementations
+
+The Git history preserves the [Qwen normalization and layer experiments](https://github.com/awrgawa/VL/tree/5b4ccd583555d876c610f6f51c19e766ca17b8ef) and [POPE alignment variants](https://github.com/awrgawa/VL/blob/7ebedb9f7c28b0fe7094f0173e8a3c00be1a3196/scripts/reproduce/evaluate_pope_glsim_variants_v3_reviewed.py). The pilot summary omits the answer filter and sampling weights needed to reconstruct its 900-question average. For the final report’s Table 8, use the [validation settings](scripts/reproduce/reproduction_grid.py) and [benchmark runners](#run-benchmark-reproduction). The prompt studies use [one fixed configuration per model and detector](scripts/reproduce/false_premise_settings.py) across all datasets.
 
 ## GPU inference
 

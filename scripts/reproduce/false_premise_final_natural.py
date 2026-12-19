@@ -1,19 +1,4 @@
-"""Resume six-prompt natural generation for the final false-premise evaluation.
-
-Called by the final GPU-3 runner. Reuse the six original 9173 prompts and the
-four 9174 prompts only on exact image, object, label and question matches.
-For missing LLaVA rows, check the same historical archives as the 9173 run.
-Generate the remaining answers with the same pair-specific seed and decoding
-as 9174. For fresh images the full run accepts only exact matches from its
-own completed 256-image subset, never responses from the historical runs.
-
-responses.jsonl contains one row per (pair_id, condition), including answers
-where no target could be scored. Its order depends on cache availability.
-generated_tokens.jsonl checkpoints new IDs before replay. A resume validates
-the task list and scorer settings, checks all previously written data, and
-only discards an incomplete final JSONL fragment. The downstream scorer uses
-the actual lexical_token_id from each answer for generic confidence.
-"""
+"""Generate or reuse answers for the final six-prompt study."""
 
 from collections import Counter
 import fcntl
@@ -25,9 +10,19 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 
+from device import gpu_uuid
 from false_premise_natural import (
-    CONDITIONS, GPU3_UUID, METHODS, _annotate, _archive_records, _archived_scores,
-    _json_lines, _matchers, _natural_tokens, _read_progress, _save_json, _score_records,
+    CONDITIONS,
+    METHODS,
+    _annotate,
+    _archive_records,
+    _archived_scores,
+    _json_lines,
+    _matchers,
+    _natural_tokens,
+    _read_progress,
+    _save_json,
+    _score_records,
 )
 from false_premise_settings import extension_settings
 from sweep_caption import MODELS, PROJECT_ROOT
@@ -54,16 +49,25 @@ def _jobs(pairs):
 
 def _check(row, job):
     pair, condition, question = job
-    if (row["question"] != question or row["condition"] != condition
-            or row["cohort"] != pair["cohort"] or any(row[k] != pair[k] for k in IDENTITY)):
+    if (
+        row["question"] != question
+        or row["condition"] != condition
+        or row["cohort"] != pair["cohort"]
+        or any(row[k] != pair[k] for k in IDENTITY)
+    ):
         raise ValueError(f"Different natural task for {pair['pair_id']}/{condition}")
-    ids, index, token, scores = (row[k] for k in (
-        "generated_token_ids", "token_index", "lexical_token_id", "scores"))
+    ids, index, token, scores = (
+        row[k] for k in ("generated_token_ids", "token_index", "lexical_token_id", "scores")
+    )
     if index is None:
         if token is not None or scores is not None:
             raise ValueError(f"Inconsistent missing mention for {pair['pair_id']}/{condition}")
-    elif (not 0 <= index < len(ids) or ids[index] != token or not scores
-          or any(not math.isfinite(scores[m]) for m in METHODS)):
+    elif (
+        not 0 <= index < len(ids)
+        or ids[index] != token
+        or not scores
+        or any(not math.isfinite(scores[m]) for m in METHODS)
+    ):
         raise ValueError(f"Invalid natural scores or token alignment for {pair['pair_id']}/{condition}")
 
 
@@ -75,10 +79,16 @@ def _cached(model_key, jobs, settings):
             continue
         prior = PROJECT_ROOT / "results" / name
         base = prior / "natural" / model_key
+        if not base.exists():
+            continue
         config = json.loads((base / "config.json").read_text())
-        if (config["args"]["lvlm"] != model_key or settings != config["score_settings"]
-                or any(config["args"][k] != v for k, v in DECODING.items())
-                or config["manifest_sha256"] != hashlib.sha256((prior / "manifest.json").read_bytes()).hexdigest()):
+        if (
+            config["args"]["lvlm"] != model_key
+            or settings != config["score_settings"]
+            or any(config["args"][k] != v for k, v in DECODING.items())
+            or config["manifest_sha256"]
+            != hashlib.sha256((prior / "manifest.json").read_bytes()).hexdigest()
+        ):
             raise ValueError(f"Prior manifest or settings changed for {base}")
         for dataset in sorted(datasets):
             source = base / dataset / "test/responses.jsonl"
@@ -88,40 +98,13 @@ def _cached(model_key, jobs, settings):
                     yield {**row, "cohort": cohort, "response_source": name}
 
 
-def _hour_subset(root, model_key, jobs, settings, batch_size):
-    """Reuse only the subset's exact same-seed 9175 generations, not its metrics."""
-    subset = root.parent / "false_premise_hour_9175"
-    folder = subset / "natural" / model_key
-    if (root.name != "false_premise_final_9175" or model_key == MODELS[1]
-            or not (folder / "config.json").is_file()):
-        return
-    status = json.loads((subset / "status.json").read_text())
-    if status["stages"][model_key]["state"] != "complete":
-        return
-    rules = json.loads((subset / "protocol.json").read_text())
-    config = json.loads((folder / "config.json").read_text())
-    if (rules["parent_sha256"] != hashlib.sha256((root / "manifest.json").read_bytes()).hexdigest()
-            or rules["manifest_sha256"] != hashlib.sha256((subset / "manifest.json").read_bytes()).hexdigest()
-            or config["model"] != model_key or config["settings"] != settings
-            or config["decoding"] != DECODING or config["batch_size"] != batch_size
-            or config["conditions"] != list(CONDITIONS)):
-        raise ValueError(f"Subset protocol differs from full evaluation for {model_key}")
-    bank = {(r["pair_id"], r["condition"]): r["generated_token_ids"]
-            for r in _json_lines(folder / "generated_tokens.jsonl")}
-    for r in _json_lines(folder / "responses.jsonl"):
-        key = r["pair_id"], r["condition"]
-        if key not in jobs or r["cohort"] != "fresh":
-            continue
-        _check(r, jobs[key])
-        if r["response_source"] != "generated" or bank.get(key) != r["generated_token_ids"]:
-            raise ValueError(f"Invalid token provenance in subset for {key}")
-        yield {**r, "response_source": subset.name}
-
-
 def _legacy(jobs):
     """Convert the original LLaVA component names without conflating LSS and GLSIM."""
-    selected = [job for job in jobs.values()
-                if job[0]["cohort"] == "9174" and job[0]["dataset"] in ("pope", "objects365")]
+    selected = [
+        job
+        for job in jobs.values()
+        if job[0]["cohort"] == "9174" and job[0]["dataset"] in ("pope", "objects365")
+    ]
     if not selected:
         return
     for row in _archive_records(selected).values():
@@ -131,14 +114,19 @@ def _legacy(jobs):
             continue
         row.pop("instruction_trace", None)
         row.pop("prompt_token_ids", None)
-        yield {**row, "scores": scores, "score_source": "legacy_archive",
-               "response_source": "extension", "cohort": "9174"}
+        yield {
+            **row,
+            "scores": scores,
+            "score_source": "legacy_archive",
+            "response_source": "extension",
+            "cohort": "9174",
+        }
 
 
 def _gpu_rows(jobs, get_model, args, settings, replay_batch_size, bank, tokens):
     """Checkpoint generated answers before scoring their first explicit mention."""
-    if os.environ.get("CUDA_VISIBLE_DEVICES") not in (GPU3_UUID, "3"):
-        raise RuntimeError("Natural inference requires only physical GPU 3")
+    if os.environ.get("CUDA_VISIBLE_DEVICES") != gpu_uuid():
+        raise RuntimeError("Natural inference requires only the selected GPU")
     import torch
     from reuse_vision import VisionRepeatCache
 
@@ -154,7 +142,7 @@ def _gpu_rows(jobs, get_model, args, settings, replay_batch_size, bank, tokens):
     window = args.batch_size * 8
     with bank.open("a", encoding="utf-8") as token_file:
         for start in range(0, len(keys), window):
-            batch = keys[start:start + window]
+            batch = keys[start : start + window]
             missing = [k for k in batch if k not in tokens]
             sampled = _natural_tokens(model, [jobs[k] for k in missing], args)
             for key, ids in zip(missing, sampled, strict=True):
@@ -165,8 +153,16 @@ def _gpu_rows(jobs, get_model, args, settings, replay_batch_size, bank, tokens):
             records = []
             for key in batch:
                 pair, condition, question = jobs[key]
-                row = _annotate(model, match[pair["dataset"]], pair, condition, question,
-                                tokens[key]["generated_token_ids"], None, args)
+                row = _annotate(
+                    model,
+                    match[pair["dataset"]],
+                    pair,
+                    condition,
+                    question,
+                    tokens[key]["generated_token_ids"],
+                    None,
+                    args,
+                )
                 row.update(cohort=pair["cohort"], response_source="generated")
                 records.append(row)
             _score_records(model, vision, settings, records, replay_batch_size)
@@ -188,9 +184,15 @@ def run(root, model_key, pairs, get_model, batch_size, replay_batch_size):
     config = base / "config.json"
     args = SimpleNamespace(batch_size=batch_size, **DECODING)
     digest = hashlib.sha256(json.dumps(pairs, sort_keys=True).encode()).hexdigest()
-    metadata = {"model": model_key, "pair_sha256": digest, "conditions": list(CONDITIONS),
-                "settings": settings, "decoding": DECODING, "batch_size": batch_size,
-                "legacy_llava": "Matching archived generation (512 token limit) and InsLen components"}
+    metadata = {
+        "model": model_key,
+        "pair_sha256": digest,
+        "conditions": list(CONDITIONS),
+        "settings": settings,
+        "decoding": DECODING,
+        "batch_size": batch_size,
+        "legacy_llava": "Matching archived generation (512 token limit) and InsLen components",
+    }
 
     with (base / ".natural.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -214,6 +216,7 @@ def run(root, model_key, pairs, get_model, batch_size, replay_batch_size):
             counts[row["response_source"]] += 1
         del records
         with path.open("a", encoding="utf-8") as handle:
+
             def publish(rows):
                 for row in rows:
                     key = row["pair_id"], row["condition"]
@@ -226,7 +229,6 @@ def run(root, model_key, pairs, get_model, batch_size, replay_batch_size):
 
             cached = {k: v for k, v in jobs.items() if k not in tokens}
             publish(_cached(model_key, cached, settings))
-            publish(_hour_subset(Path(root), model_key, cached, settings, batch_size))
             if model_key == MODELS[0]:
                 publish(_legacy({k: v for k, v in jobs.items() if k not in tokens}))
             print(f"{model_key} natural sources {dict(counts)}, pending {len(jobs)}", flush=True)

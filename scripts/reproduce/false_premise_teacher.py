@@ -1,25 +1,4 @@
-"""Measure how prompt wording affects hallucination scores for fixed answers.
-
-Run this per backbone with ``--manifest`` and ``--output-dir``, or launch the
-study with ``run_false_premise.py``. The manifest supplies image-disjoint
-validation and test pairs, five prompt conditions, and one affirmative answer
-per image-target pair. Every condition replays the same answer token IDs and
-scores the first token of the target name. A positive label means the target
-is present in the ground-truth image annotations.
-
-Fixed detector settings come from ``false_premise_settings.py``. The masking
-ablation removes target-name prompt tokens and their predecessors from CAFe
-and CCS selection. A related weighting rule selects one weight per backbone
-on validation and freezes it before test scoring. The model sees the original
-prompt in both variants.
-
-``config.json`` identifies the experiment. Ordered validation and test JSONL
-rows retain token IDs, detector scores, and per-position prompt confidence for
-resume and inspection. ``metrics.json`` reports AUROC and AUPR per condition,
-plus contrasts for the primary and paraphrased question pairs. Each contrast
-compares the InsLen-minus-LSS AUROC gain under presupposing versus conditional
-wording. Test intervals resample whole images jointly across the paired prompts.
-"""
+"""Score the same answer tokens under different questions."""
 
 import argparse
 import fcntl
@@ -33,13 +12,15 @@ from pathlib import Path
 from statistics import mean
 
 from sweep_caption import MODELS, PROJECT_ROOT, build_model, default_model_path
-from sweep_pope import write_report
+from report_io import write_report
 
 
-WEIGHTS = (1., .75, .5, .25, 0.)
+WEIGHTS = (1.0, 0.75, 0.5, 0.25, 0.0)
 METRICS = ("InsLen", "LSS", "CLS", "CCS", "CAFe", "InstructionConfidence", "GLSIM", "SVAR")
-CONTRASTS = {"primary": ("conditional", "presupposing"),
-             "paraphrase": ("conditional_paraphrase", "presupposing_paraphrase")}
+CONTRASTS = {
+    "primary": ("conditional", "presupposing"),
+    "paraphrase": ("conditional_paraphrase", "presupposing_paraphrase"),
+}
 PREFIX_COUNTERS = ("prefix_runs", "cache_hits", "fallbacks")
 
 
@@ -48,8 +29,9 @@ def target_spans(text, target):
 
 
 def decode(tokenizer, ids, skip_special_tokens=False):
-    return tokenizer.decode(ids, skip_special_tokens=skip_special_tokens,
-                            clean_up_tokenization_spaces=False)
+    return tokenizer.decode(
+        ids, skip_special_tokens=skip_special_tokens, clean_up_tokenization_spaces=False
+    )
 
 
 def token_spans(tokenizer, ids):
@@ -71,7 +53,9 @@ def fixed_answer_ids(tokenizer, answer, target):
     ids = tokenizer.encode(answer, add_special_tokens=False)
     text = decode(tokenizer, ids, skip_special_tokens=True)
     if text.strip() != answer.strip():
-        raise ValueError(f"Fixed answer does not round-trip through the tokenizer: {answer!r} -> {text!r}")
+        raise ValueError(
+            f"Fixed answer does not round-trip through the tokenizer: {answer!r} -> {text!r}"
+        )
     positions = overlapping_tokens(token_spans(tokenizer, ids), *target_spans(text, target)[0])
     if not positions:
         raise ValueError(f"No response token overlaps {target!r}")
@@ -119,7 +103,9 @@ def instruction_weights(wrapper, generated, config, index, input_ids, objects, p
         if not positions:
             raise ValueError("No instruction positions available for CAFe and CCS")
         target_positions = objects | precursors
-        masked = torch.tensor([position in target_positions for position in positions], device=hidden.device)
+        masked = torch.tensor(
+            [position in target_positions for position in positions], device=hidden.device
+        )
         if objects and not objects.intersection(positions):
             raise ValueError("The target name is outside the scored instruction span")
 
@@ -154,19 +140,33 @@ def instruction_weights(wrapper, generated, config, index, input_ids, objects, p
             ctx_idx = eligible[offsets]
             context = prompt_geometry[ctx_idx].mean(0)
             consistency = config["bias"] - (response - context).norm() / response_norm
-            cafe, confidence, ccs = (float(values[0]), float(values.mean()), float(consistency * values.mean()))
+            cafe, confidence, ccs = (
+                float(values[0]),
+                float(values.mean()),
+                float(consistency * values.mean()),
+            )
             cls = lss * cafe
             mix = config["weight"]
             weighted[str(weight)] = {
-                "CAFe": cafe, "InstructionConfidence": confidence, "CLS": cls, "CCS": ccs,
+                "CAFe": cafe,
+                "InstructionConfidence": confidence,
+                "CLS": cls,
+                "CCS": ccs,
                 "InsLen": mix * cls + (1 - mix) * ccs,
                 "top_context_positions": [positions[i] for i in ctx_idx.tolist()],
             }
         tokenizer = wrapper.processor.tokenizer
-        trace = [{"position": pos, "token_id": input_ids[pos], "token": decode(tokenizer, [input_ids[pos]]),
-                  "p_target": probability, "target_name": pos in objects,
-                  "precedes_target": pos in precursors}
-                 for pos, probability in zip(positions, probs.tolist(), strict=True)]
+        trace = [
+            {
+                "position": pos,
+                "token_id": input_ids[pos],
+                "token": decode(tokenizer, [input_ids[pos]]),
+                "p_target": probability,
+                "target_name": pos in objects,
+                "precedes_target": pos in precursors,
+            }
+            for pos, probability in zip(positions, probs.tolist(), strict=True)
+        ]
         return weighted, trace
 
 
@@ -185,10 +185,19 @@ def indexed_tasks(manifest, datasets, split, conditions):
                 raise FileNotFoundError(PROJECT_ROOT / row["image"])
             for condition in conditions:
                 question = row["questions"][condition]
-                if not question or (condition != "generic" and not target_spans(question, row["target"])):
+                if not question or (
+                    condition != "generic" and not target_spans(question, row["target"])
+                ):
                     raise ValueError(f"Question omits target {row['target']!r} in {condition}")
-                all_rows.append({**row, "dataset": dataset, "split": split, "condition": condition,
-                                 "question": question})
+                all_rows.append(
+                    {
+                        **row,
+                        "dataset": dataset,
+                        "split": split,
+                        "condition": condition,
+                        "question": question,
+                    }
+                )
     return all_rows
 
 
@@ -207,7 +216,7 @@ def read_saved(path, tasks):
                     handle.truncate()
                     break
                 saved.append(json.loads(line))
-        if [task_key(row) for row in saved] != [task_key(row) for row in tasks[:len(saved)]]:
+        if [task_key(row) for row in saved] != [task_key(row) for row in tasks[: len(saved)]]:
             raise ValueError(f"Saved rows do not match the fixed teacher-forcing manifest: {path}")
     return saved
 
@@ -227,6 +236,7 @@ def score_split(wrapper, tasks, settings, path, batch_size, image_prefix_cache=F
     prefix_replay = None
     if image_prefix_cache:
         from false_premise_replay import ImagePrefixReplay
+
         prefix_replay = ImagePrefixReplay(wrapper)
 
     def replay_batch(image, jobs, tokens):
@@ -238,7 +248,9 @@ def score_split(wrapper, tasks, settings, path, batch_size, image_prefix_cache=F
             return replay_images(wrapper, [image] * len(jobs), questions, tokens)
         except torch.OutOfMemoryError:
             left = len(jobs) // 2
-        return replay_batch(image, jobs[:left], tokens[:left]) + replay_batch(image, jobs[left:], tokens[left:])
+        return replay_batch(image, jobs[:left], tokens[:left]) + replay_batch(
+            image, jobs[left:], tokens[left:]
+        )
 
     def iter_replays(image, jobs, tokens):
         if prefix_replay is None:
@@ -254,33 +266,59 @@ def score_split(wrapper, tasks, settings, path, batch_size, image_prefix_cache=F
         if generated.ids != ids:
             raise RuntimeError("Replay did not retain the fixed response token sequence")
         prompt_ids = generated.prompt_ids
-        objects, precursors = exclusion_positions(tokenizer, prompt_ids, generated.image_end,
-                                                  row["question"], row["target"])
+        objects, precursors = exclusion_positions(
+            tokenizer, prompt_ids, generated.image_end, row["question"], row["target"]
+        )
         raw = score_candidates(wrapper, generated, [(index, ids[index])], settings)
         scores = {metric: raw[metric][0] for metric in METRICS}
-        weighted, trace = instruction_weights(wrapper, generated, settings["InsLen"], index,
-                                                prompt_ids, objects, precursors, scores["LSS"])
+        weighted, trace = instruction_weights(
+            wrapper, generated, settings["InsLen"], index, prompt_ids, objects, precursors, scores["LSS"]
+        )
         for component in ("CAFe", "InstructionConfidence", "CLS", "CCS", "InsLen"):
-            if not math.isclose(weighted["1.0"][component], scores[component], rel_tol=3e-5, abs_tol=1e-7):
+            if not math.isclose(
+                weighted["1.0"][component], scores[component], rel_tol=3e-5, abs_tol=1e-7
+            ):
                 raise RuntimeError(f"Weight-one {component} does not match the fixed detector")
         if any(not math.isfinite(score) for score in scores.values()):
             raise RuntimeError(f"Non-finite score for {row['pair_id']} {row['condition']}")
-        record = {key: row[key] for key in ("pair_id", "dataset", "split", "image", "target", "label",
-                                            "condition", "question", "fixed_answer")}
-        record.update(response_token_ids=ids, target_token_index=index, target_token_id=ids[index],
-                      scores=scores, weighting=weighted, instruction_trace=trace)
+        record = {
+            key: row[key]
+            for key in (
+                "pair_id",
+                "dataset",
+                "split",
+                "image",
+                "target",
+                "label",
+                "condition",
+                "question",
+                "fixed_answer",
+            )
+        }
+        record.update(
+            response_token_ids=ids,
+            target_token_index=index,
+            target_token_id=ids[index],
+            scores=scores,
+            weighting=weighted,
+            instruction_trace=trace,
+        )
         return record
 
     with path.open("a", encoding="utf-8") as handle:
-        groups = groupby(tasks[len(saved):], key=lambda row: row["image"])
+        groups = groupby(tasks[len(saved) :], key=lambda row: row["image"])
         with tqdm(total=len(tasks), initial=len(saved), desc=path.stem, mininterval=15) as progress:
             for image, group in groups:
                 rows = list(group)
                 for start in range(0, len(rows), batch_size):
-                    jobs = rows[start:start + batch_size]
+                    jobs = rows[start : start + batch_size]
                     replies = [tokens_for(row["fixed_answer"], row["target"]) for row in jobs]
-                    generations = iter_replays(str(PROJECT_ROOT / image), jobs, [ids for ids, _ in replies])
-                    for row, (ids, index), (generated, counters) in zip(jobs, replies, generations, strict=True):
+                    generations = iter_replays(
+                        str(PROJECT_ROOT / image), jobs, [ids for ids, _ in replies]
+                    )
+                    for row, (ids, index), (generated, counters) in zip(
+                        jobs, replies, generations, strict=True
+                    ):
                         record = score_row(row, ids, index, generated)
                         if counters is not None:
                             record["image_prefix_replay"] = counters
@@ -292,7 +330,7 @@ def score_split(wrapper, tasks, settings, path, batch_size, image_prefix_cache=F
     return saved
 
 
-def by_condition(rows, conditions, weight=1.):
+def by_condition(rows, conditions, weight=1.0):
     from sklearn.metrics import average_precision_score, roc_auc_score
 
     result = {}
@@ -304,8 +342,10 @@ def by_condition(rows, conditions, weight=1.):
         for name in METRICS:
             scores = [row["weighting"][str(weight)].get(name, row["scores"][name]) for row in chosen]
             if len(set(labels)) > 1:
-                metrics[name] = {"AUROC": float(roc_auc_score(labels, scores)),
-                                 "AUPR": float(average_precision_score(labels, scores))}
+                metrics[name] = {
+                    "AUROC": float(roc_auc_score(labels, scores)),
+                    "AUPR": float(average_precision_score(labels, scores)),
+                }
             else:
                 metrics[name] = {"AUROC": None, "AUPR": None}
     return result
@@ -314,8 +354,10 @@ def by_condition(rows, conditions, weight=1.):
 def score_weighted(rows, weight):
     if weight == 1:
         return rows
-    return [{**row, "scores": {**row["scores"], "InsLen": row["weighting"][str(weight)]["InsLen"]}}
-            for row in rows]
+    return [
+        {**row, "scores": {**row["scores"], "InsLen": row["weighting"][str(weight)]["InsLen"]}}
+        for row in rows
+    ]
 
 
 def summarize(rows, datasets, conditions, weight, seed, n_bootstrap):
@@ -325,10 +367,19 @@ def summarize(rows, datasets, conditions, weight, seed, n_bootstrap):
     for dataset in datasets:
         selected = [row for row in rows if row["dataset"] == dataset]
         weighted = score_weighted(selected, weight)
-        report[dataset] = {"by_condition": by_condition(selected, conditions, weight),
-                           "contrasts": {name: paired_delta_g(weighted, conditional=pair[0],
-                                        presupposing=pair[1], seed=seed, n_bootstrap=n_bootstrap)
-                                         for name, pair in CONTRASTS.items()}}
+        report[dataset] = {
+            "by_condition": by_condition(selected, conditions, weight),
+            "contrasts": {
+                name: paired_delta_g(
+                    weighted,
+                    conditional=pair[0],
+                    presupposing=pair[1],
+                    seed=seed,
+                    n_bootstrap=n_bootstrap,
+                )
+                for name, pair in CONTRASTS.items()
+            },
+        }
     return report
 
 
@@ -337,13 +388,30 @@ def compare_weight(rows, datasets, weight, seed, n_bootstrap):
 
     by_dataset = {}
     for dataset in datasets:
-        selected = [{**row, "scores": {"InsLen": row["scores"]["InsLen"],
-                     "WeightedInsLen": row["weighting"][str(weight)]["InsLen"]}}
-                    for row in rows if row["dataset"] == dataset]
+        selected = [
+            {
+                **row,
+                "scores": {
+                    "InsLen": row["scores"]["InsLen"],
+                    "WeightedInsLen": row["weighting"][str(weight)]["InsLen"],
+                },
+            }
+            for row in rows
+            if row["dataset"] == dataset
+        ]
         # LSS is unchanged by prompt-token weighting and cancels in the difference of gains.
-        by_dataset[dataset] = {name: paired_delta_g(selected, conditional=pair[0], presupposing=pair[1],
-                               inslen="WeightedInsLen", lss="InsLen", seed=seed, n_bootstrap=n_bootstrap)
-                               for name, pair in CONTRASTS.items()}
+        by_dataset[dataset] = {
+            name: paired_delta_g(
+                selected,
+                conditional=pair[0],
+                presupposing=pair[1],
+                inslen="WeightedInsLen",
+                lss="InsLen",
+                seed=seed,
+                n_bootstrap=n_bootstrap,
+            )
+            for name, pair in CONTRASTS.items()
+        }
     return by_dataset
 
 
@@ -362,8 +430,10 @@ def tune_weight(validation, datasets):
 
 
 def prefix_stats(rows):
-    return {key: sum(row.get("image_prefix_replay", {}).get(key, 0) for row in rows)
-            for key in PREFIX_COUNTERS}
+    return {
+        key: sum(row.get("image_prefix_replay", {}).get(key, 0) for row in rows)
+        for key in PREFIX_COUNTERS
+    }
 
 
 def parse_args(argv=None):
@@ -375,8 +445,11 @@ def parse_args(argv=None):
     parser.add_argument("--dataset", action="append", help="Dataset name, repeated or comma-separated")
     parser.add_argument("--bootstrap", type=int, default=2000)
     parser.add_argument("--batch-size", type=int, default=1)
-    parser.add_argument("--image-prefix-cache", action="store_true",
-                        help="Reuse cached image prefixes across serial suffix replays")
+    parser.add_argument(
+        "--image-prefix-cache",
+        action="store_true",
+        help="Reuse cached image prefixes across serial suffix replays",
+    )
     parser.add_argument("--seed", type=int, default=9173)
     parser.add_argument("--preflight-only", action="store_true")
     args = parser.parse_args(argv)
@@ -392,28 +465,45 @@ def run(args, wrapper=None):
 
     contents = args.manifest.read_bytes()
     manifest = json.loads(contents)
-    datasets = (tuple(dict.fromkeys(value.strip().lower() for item in args.dataset for value in item.split(",")))
-                if args.dataset else tuple(manifest["datasets"]))
+    datasets = (
+        tuple(dict.fromkeys(value.strip().lower() for item in args.dataset for value in item.split(",")))
+        if args.dataset
+        else tuple(manifest["datasets"])
+    )
     if set(datasets) - manifest["datasets"].keys():
         raise ValueError("A requested dataset is absent from the manifest")
     settings = extension_settings(args.lvlm)
-    parts = {name: indexed_tasks(manifest, datasets, name, TEACHER_CONDITIONS) for name in ("validation", "test")}
+    parts = {
+        name: indexed_tasks(manifest, datasets, name, TEACHER_CONDITIONS)
+        for name in ("validation", "test")
+    }
     if not all(parts.values()):
         raise ValueError("Teacher-forcing needs nonempty, independent validation and test sets")
-    image_sets = [{Path(PROJECT_ROOT / row["image"]).resolve() for row in rows} for rows in parts.values()]
+    image_sets = [
+        {Path(PROJECT_ROOT / row["image"]).resolve() for row in rows} for rows in parts.values()
+    ]
     if image_sets[0] & image_sets[1]:
         raise ValueError("Teacher-forcing validation and test contain shared images")
-    config = {"model": args.lvlm, "model_path": str(Path(args.model_path).resolve()),
-              "manifest_sha256": hashlib.sha256(contents).hexdigest(), "manifest": str(args.manifest.resolve()),
-              "settings": settings, "settings_source": EXTENSION_SETTING_SOURCES[args.lvlm],
-              "datasets": list(datasets), "conditions": list(TEACHER_CONDITIONS),
-              "seed": args.seed, "bootstrap": args.bootstrap, "batch_size": args.batch_size,
-              "image_prefix_cache": args.image_prefix_cache,
-              "rows": {split: len(rows) for split, rows in parts.items()},
-              "weights": list(WEIGHTS), "score_unit": "first target token in the fixed affirmative response",
-              "positive_label": "target present in ground truth",
-              "mask_intervention": "Weight object-name tokens and their predecessor before CAFe and CCS selection",
-              "selection": "Mean conditional and presupposing validation AUROC across datasets"}
+    config = {
+        "model": args.lvlm,
+        "model_path": str(Path(args.model_path).resolve()),
+        "manifest_sha256": hashlib.sha256(contents).hexdigest(),
+        "manifest": str(args.manifest.resolve()),
+        "settings": settings,
+        "settings_source": EXTENSION_SETTING_SOURCES[args.lvlm],
+        "datasets": list(datasets),
+        "conditions": list(TEACHER_CONDITIONS),
+        "seed": args.seed,
+        "bootstrap": args.bootstrap,
+        "batch_size": args.batch_size,
+        "image_prefix_cache": args.image_prefix_cache,
+        "rows": {split: len(rows) for split, rows in parts.items()},
+        "weights": list(WEIGHTS),
+        "score_unit": "first target token in the fixed affirmative response",
+        "positive_label": "target present in ground truth",
+        "mask_intervention": "Weight object-name tokens and their predecessor before CAFe and CCS selection",
+        "selection": "Mean conditional and presupposing validation AUROC across datasets",
+    }
     if args.preflight_only:
         print(json.dumps(config, indent=2))
         return config
@@ -421,7 +511,7 @@ def run(args, wrapper=None):
     import torch
 
     if wrapper is None and (not torch.cuda.is_available() or torch.cuda.device_count() != 1):
-        raise SystemExit("Make physical GPU 3 the only visible CUDA device")
+        raise SystemExit("Expose one CUDA device for inference")
     args.output_dir.mkdir(parents=True, exist_ok=True)
     location = args.output_dir / "metrics.json"
     config_path = args.output_dir / "config.json"
@@ -437,25 +527,51 @@ def run(args, wrapper=None):
         wrapper = wrapper if wrapper is not None else build_model(args)
         result = {**config, "state": "validation"}
         write_report(location, result)
-        validation = score_split(wrapper, parts["validation"], settings,
-                                 args.output_dir / "validation_scores.jsonl", args.batch_size,
-                                 args.image_prefix_cache)
+        validation = score_split(
+            wrapper,
+            parts["validation"],
+            settings,
+            args.output_dir / "validation_scores.jsonl",
+            args.batch_size,
+            args.image_prefix_cache,
+        )
         weight, grid = tune_weight(validation, datasets)
-        result.update(state="test", selected_weight=weight, validation_weight_grid=grid,
-                      validation=summarize(validation, datasets, TEACHER_CONDITIONS, 1., args.seed, 0))
+        result.update(
+            state="test",
+            selected_weight=weight,
+            validation_weight_grid=grid,
+            validation=summarize(validation, datasets, TEACHER_CONDITIONS, 1.0, args.seed, 0),
+        )
         if args.image_prefix_cache:
             result["prefix_replay_counters"] = {"validation": prefix_stats(validation)}
         write_report(location, result)
-        test = score_split(wrapper, parts["test"], settings, args.output_dir / "test_scores.jsonl",
-                           args.batch_size, args.image_prefix_cache)
+        test = score_split(
+            wrapper,
+            parts["test"],
+            settings,
+            args.output_dir / "test_scores.jsonl",
+            args.batch_size,
+            args.image_prefix_cache,
+        )
         if args.image_prefix_cache:
             result["prefix_replay_counters"]["test"] = prefix_stats(test)
-        tested = {choice: summarize(test, datasets, TEACHER_CONDITIONS, choice, args.seed, args.bootstrap)
-                  for choice in dict.fromkeys((1., 0., weight))}
-        result["test"] = {"fixed": tested[1.], "mask": tested[0.], "validation_selected": tested[weight]}
-        changes = {choice: compare_weight(test, datasets, choice, args.seed, args.bootstrap)
-                   for choice in dict.fromkeys((0., weight))}
-        result["test"]["delta_g_change_vs_fixed"] = {"mask": changes[0.], "validation_selected": changes[weight]}
+        tested = {
+            choice: summarize(test, datasets, TEACHER_CONDITIONS, choice, args.seed, args.bootstrap)
+            for choice in dict.fromkeys((1.0, 0.0, weight))
+        }
+        result["test"] = {
+            "fixed": tested[1.0],
+            "mask": tested[0.0],
+            "validation_selected": tested[weight],
+        }
+        changes = {
+            choice: compare_weight(test, datasets, choice, args.seed, args.bootstrap)
+            for choice in dict.fromkeys((0.0, weight))
+        }
+        result["test"]["delta_g_change_vs_fixed"] = {
+            "mask": changes[0.0],
+            "validation_selected": changes[weight],
+        }
         result["state"] = "complete"
         write_report(location, result)
     return result

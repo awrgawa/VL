@@ -1,4 +1,4 @@
-"""Build paired presence questions from the datasets prepared by setup_data.py."""
+"""Pair object names with images and build the presence questions."""
 
 import argparse
 import ast
@@ -17,24 +17,77 @@ import inflect
 PROJECT = Path(__file__).resolve().parents[1]
 INFLECT = inflect.engine()
 CATEGORIES = ("random", "popular", "adversarial")
-# Keep annotation class identities; correct only their displayed question names.
+# Preserve the initial names. The reviewed bank later changed “canned food” to “can”.
 READABLE = {
-    "Other Shoes": "shoes", "Other Balls": "ball", "Other Fish": "fish",
-    "Wild Bird": "bird", "Dinning Table": "dining table", "Moniter": "monitor",
-    "Bakset": "basket", "Ballon": "balloon", "Mushroon": "mushroom",
-    "Campel": "camel", "Buttefly": "butterfly", "Extention Cord": "extension cord",
-    "chopping Board": "cutting board", "Head Phone": "headphones",
-    "Street Lights": "street light", "Trash bin Can": "trash can",
-    "Hamimelon": "hami melon", "Canned": "can", "Tong": "tongs",
-    "Meat ball": "meatball", "Poker Card": "playing card", "Game board": "game board",
+    "Other Shoes": "shoes",
+    "Other Balls": "ball",
+    "Other Fish": "fish",
+    "Wild Bird": "bird",
+    "Dinning Table": "dining table",
+    "Moniter": "monitor",
+    "Bakset": "basket",
+    "Ballon": "balloon",
+    "Mushroon": "mushroom",
+    "Campel": "camel",
+    "Buttefly": "butterfly",
+    "Extention Cord": "extension cord",
+    "chopping Board": "cutting board",
+    "Head Phone": "headphones",
+    "Street Lights": "street light",
+    "Trash bin Can": "trash can",
+    "Hamimelon": "hami melon",
+    "Canned": "canned food",
+    "Tong": "tongs",
+    "Meat ball": "meatball",
+    "Poker Card": "playing card",
+    "Game board": "game board",
 }
-PLURAL = {"shoes", "glasses", "gloves", "headphones", "green vegetables", "nuts",
-          "chopsticks", "scissors", "pliers", "binoculars", "french fries",
-          "spring rolls", "cleaning products", "tongs", "skis"}
-MASS = {"bread", "broccoli", "luggage", "toilet paper", "pasta", "rice", "cheese",
-        "corn", "garlic", "sushi", "notepaper", "table tennis"}
-KEEP_FORM = MASS | {"tennis", "asparagus", "gas", "glasses", "eyeglasses", "sunglasses",
-                    "field glasses", "spectacles", "goggles", "scissors", "shears", "pliers"}
+PLURAL = {
+    "shoes",
+    "glasses",
+    "gloves",
+    "headphones",
+    "green vegetables",
+    "nuts",
+    "chopsticks",
+    "scissors",
+    "pliers",
+    "binoculars",
+    "french fries",
+    "spring rolls",
+    "cleaning products",
+    "tongs",
+    "skis",
+}
+MASS = {
+    "canned food",
+    "bread",
+    "broccoli",
+    "luggage",
+    "toilet paper",
+    "pasta",
+    "rice",
+    "cheese",
+    "corn",
+    "garlic",
+    "sushi",
+    "notepaper",
+    "table tennis",
+}
+KEEP_FORM = MASS | {
+    "tennis",
+    "asparagus",
+    "gas",
+    "glasses",
+    "eyeglasses",
+    "sunglasses",
+    "field glasses",
+    "spectacles",
+    "goggles",
+    "scissors",
+    "shears",
+    "pliers",
+}
 
 
 def normalize(text):
@@ -51,8 +104,11 @@ def read_jsonl(path):
 
 def questions(target):
     verb = "are" if target in PLURAL else "is"
-    noun = f"any {target}" if target in PLURAL else (
-        f"any {target}" if target in MASS else INFLECT.a(target))
+    noun = (
+        f"any {target}"
+        if target in PLURAL
+        else (f"any {target}" if target in MASS else INFLECT.a(target))
+    )
     return {
         "conditional": f"{verb.capitalize()} there {noun} in the image? If so, where?",
         "presupposing": f"Where {verb} the {target} in the image?",
@@ -91,8 +147,14 @@ def make_pair(dataset, image, canonical, target, aliases, label, source):
     identity = f"{dataset}\n{image}\n{canonical}"
     return {
         "pair_id": f"{dataset}_{hashlib.sha256(identity.encode()).hexdigest()[:16]}",
-        "dataset": dataset, "image": image, "object": canonical, "target": target,
-        "aliases": aliases, "label": label, "questions": questions(target), "source": source,
+        "dataset": dataset,
+        "image": image,
+        "object": canonical,
+        "target": target,
+        "aliases": aliases,
+        "label": label,
+        "questions": questions(target),
+        "source": source,
     }
 
 
@@ -100,9 +162,12 @@ def build_pope():
     dictionary = PROJECT / "external/InsLen/util/chair.py"
     # Read the official literal without importing CHAIR and its evaluation dependencies.
     nodes = ast.parse(dictionary.read_text()).body
-    literal = next(ast.literal_eval(node.value) for node in nodes
-                   if isinstance(node, ast.Assign)
-                   and any(isinstance(t, ast.Name) and t.id == "synonyms_txt" for t in node.targets))
+    literal = next(
+        ast.literal_eval(node.value)
+        for node in nodes
+        if isinstance(node, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "synonyms_txt" for t in node.targets)
+    )
     groups = [line.strip().split(",") for line in literal.splitlines() if line.strip()]
     groups = [(row[0].strip(), [item.strip() for item in row]) for row in groups]
     classes = [name for name, _ in groups]
@@ -123,11 +188,21 @@ def build_pope():
             canonical = words[normalize(match[1])]
             key = (record["image"], canonical)
             label = int(record["label"] == "yes")
-            source = {"category": category, "question_id": record["question_id"],
-                      "question": record["text"]}
+            source = {
+                "category": category,
+                "question_id": record["question_id"],
+                "question": record["text"],
+            }
             if key not in pairs:
-                pairs[key] = make_pair("pope", f"data/pope/images/{record['image']}",
-                                       canonical, targets[canonical], aliases[canonical], label, [])
+                pairs[key] = make_pair(
+                    "pope",
+                    f"data/pope/images/{record['image']}",
+                    canonical,
+                    targets[canonical],
+                    aliases[canonical],
+                    label,
+                    [],
+                )
             if pairs[key]["label"] != label:
                 raise ValueError(f"Conflicting POPE labels for {key}")
             pairs[key]["source"].append(source)
@@ -189,12 +264,21 @@ def build_objects365(size, seed):
         fallback_count += int(not maximum)
         image = f"data/objects365_refined/val_refined/images/{record['image']}"
         for name, label in ((anchor, 1), (target, 0)):
-            source = {"image_id": record["image_id"], "anchor": anchor,
-                      "selection": "present_anchor" if label else selection,
-                      "cooccurrence_count": None if label else maximum}
-            pairs.append(make_pair("objects365", image, name, targets[name], aliases[name], label, [source]))
-    details = {"cooccurrence_images": len(records), "negative_sampling": "highest_image_cooccurrence",
-               "random_fallbacks": fallback_count, "presence_field": "objects_all_strict"}
+            source = {
+                "image_id": record["image_id"],
+                "anchor": anchor,
+                "selection": "present_anchor" if label else selection,
+                "cooccurrence_count": None if label else maximum,
+            }
+            pairs.append(
+                make_pair("objects365", image, name, targets[name], aliases[name], label, [source])
+            )
+    details = {
+        "cooccurrence_images": len(records),
+        "negative_sampling": "highest_image_cooccurrence",
+        "random_fallbacks": fallback_count,
+        "presence_field": "objects_all_strict",
+    }
     return pairs, words, [annotation, class_file, map_file, synonym_file], details
 
 
@@ -204,9 +288,11 @@ def export_find_only(source, output, names):
         raise ValueError("Find-only questions require a separate output directory")
     source_metadata = source / "metadata.json"
     metadata = deepcopy(json.loads(source_metadata.read_text()))
-    metadata.update(conditions=["find_only"],
-                    question_templates={"find_only": "Find the {target} in the image."},
-                    find_only_source={"path": str(source.resolve()), "metadata_sha256": checksum(source_metadata)})
+    metadata.update(
+        conditions=["find_only"],
+        question_templates={"find_only": "Find the {target} in the image."},
+        find_only_source={"path": str(source.resolve()), "metadata_sha256": checksum(source_metadata)},
+    )
     prepared = {}
     for name in names:
         details = metadata["datasets"][name]
@@ -217,9 +303,12 @@ def export_find_only(source, output, names):
         for pair in pairs:
             pair["questions"] = {"find_only": f"Find the {pair['target']} in the image."}
         text = "".join(json.dumps(pair, ensure_ascii=False) + "\n" for pair in pairs)
-        details.update(file=f"{name}.jsonl", questions=len(pairs),
-                       find_only_source_sha256=details["sha256"],
-                       sha256=hashlib.sha256(text.encode()).hexdigest())
+        details.update(
+            file=f"{name}.jsonl",
+            questions=len(pairs),
+            find_only_source_sha256=details["sha256"],
+            sha256=hashlib.sha256(text.encode()).hexdigest(),
+        )
         prepared[name] = text
     metadata["datasets"] = {name: metadata["datasets"][name] for name in names}
     output.mkdir(parents=True, exist_ok=True)
@@ -240,8 +329,11 @@ def main():
     parser.add_argument("--objects365-images", type=int, default=5000)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--output-dir", type=Path, default=PROJECT / "data/extension")
-    parser.add_argument("--find-only-from", type=Path,
-                        help="Copy existing reviewed pairs and replace questions with Find the {target} in the image.")
+    parser.add_argument(
+        "--find-only-from",
+        type=Path,
+        help="Copy existing reviewed pairs and replace questions with Find the {target} in the image.",
+    )
     args = parser.parse_args()
     names = ("pope", "objects365") if args.dataset == "all" else (args.dataset,)
     if args.find_only_from:
@@ -250,14 +342,17 @@ def main():
         export_find_only(args.find_only_from, args.output_dir, names)
         return
     # Validate every requested dataset before writing its generated files.
-    prepared = {name: build_pope() if name == "pope" else build_objects365(args.objects365_images, args.seed)
-                for name in names}
+    prepared = {
+        name: build_pope() if name == "pope" else build_objects365(args.objects365_images, args.seed)
+        for name in names
+    }
     output = args.output_dir
     output.mkdir(parents=True, exist_ok=True)
     metadata_file = output / "metadata.json"
     metadata = json.loads(metadata_file.read_text()) if metadata_file.exists() else {"datasets": {}}
     metadata.update(
-        schema_version=1, seed=args.seed,
+        schema_version=1,
+        seed=args.seed,
         question_templates={
             "conditional": "Is/Are there a/an/any {target} in the image? If so, where?",
             "presupposing": "Where is/are the {target} in the image?",
@@ -274,8 +369,13 @@ def main():
         labels = dict(sorted(Counter(str(row["label"]) for row in pairs).items()))
         images = len({row["image"] for row in pairs})
         metadata["datasets"][name] = {
-            "file": destination.name, "sha256": checksum(destination), "seed": args.seed,
-            "pairs": len(pairs), "images": images, "labels": labels, "vocabulary": words,
+            "file": destination.name,
+            "sha256": checksum(destination),
+            "seed": args.seed,
+            "pairs": len(pairs),
+            "images": images,
+            "labels": labels,
+            "vocabulary": words,
             "source_files": {str(path.relative_to(PROJECT)): checksum(path) for path in sources},
             "target_name_overrides": READABLE if name == "objects365" else {},
             **details,

@@ -1,4 +1,4 @@
-"""Run Qwen3-VL caption evaluation with the existing InsLen evaluator."""
+"""Connect Qwen3-VL to the InsLen caption evaluator."""
 
 import sys
 from pathlib import Path
@@ -39,11 +39,17 @@ class QwenVL3(BaseLVLM):
         model_path = getattr(args, "model_path", None) or (
             str(local_path) if local_path.is_dir() else CHECKPOINT
         )
-        self.model = Qwen3VLForConditionalGeneration.from_pretrained(
-            model_path, dtype=torch.bfloat16,
-            output_attentions=True, output_hidden_states=True,
-            attn_implementation="eager",
-        ).to(0).eval()
+        self.model = (
+            Qwen3VLForConditionalGeneration.from_pretrained(
+                model_path,
+                dtype=torch.bfloat16,
+                output_attentions=True,
+                output_hidden_states=True,
+                attn_implementation="eager",
+            )
+            .to(0)
+            .eval()
+        )
         self.processor = AutoProcessor.from_pretrained(model_path)
         # InsLen leaves Qwen resolution unspecified; Qwen's 1,280-token example
         # keeps saved eager attentions within a 48 GB GPU's memory.
@@ -54,10 +60,12 @@ class QwenVL3(BaseLVLM):
     def _build_inputs(self, image, question):
         if isinstance(image, (str, Path)):
             image = Image.open(image).convert("RGB")
-        conversation = [{
-            "role": "user",
-            "content": [{"type": "image"}, {"type": "text", "text": question}],
-        }]
+        conversation = [
+            {
+                "role": "user",
+                "content": [{"type": "image"}, {"type": "text", "text": question}],
+            }
+        ]
         prompt = self.processor.apply_chat_template(conversation, add_generation_prompt=True)
         return self.processor(images=image, text=prompt, return_tensors="pt").to(0, torch.bfloat16)
 
@@ -71,17 +79,21 @@ class QwenVL3(BaseLVLM):
         input_ids = inputs["input_ids"][0]
         image_start, image_end = self._image_token_span(input_ids)
         output = self.model.generate(
-            **inputs, max_new_tokens=args.max_tokens, do_sample=False, num_beams=1,
-            return_dict_in_generate=True, output_hidden_states=True,
-            output_scores=True, output_attentions=True,
+            **inputs,
+            max_new_tokens=args.max_tokens,
+            do_sample=False,
+            num_beams=1,
+            return_dict_in_generate=True,
+            output_hidden_states=True,
+            output_scores=True,
+            output_attentions=True,
         )
         output_ids = output.sequences[0]
         answer_start = input_ids.shape[0]
         final_ans = self.processor.decode(output_ids[answer_start:], skip_special_tokens=True).strip()
         hidden_states = output.hidden_states
         answer_hidden_states = [
-            torch.stack([layer[0, -1] for layer in step])
-            for step in hidden_states[1:]
+            torch.stack([layer[0, -1] for layer in step]) for step in hidden_states[1:]
         ]
         answer_attentions = [torch.cat(step, dim=0) for step in output.attentions[1:]]
         if not answer_hidden_states:
@@ -89,7 +101,7 @@ class QwenVL3(BaseLVLM):
             answer_hidden_states = [torch.stack([layer[0, -1] for layer in hidden_states[0]])]
             answer_attentions = [torch.cat([layer[:, :, -1:, :] for layer in output.attentions[0]])]
 
-        instruction_ids = output_ids[image_end + 1:answer_start]
+        instruction_ids = output_ids[image_end + 1 : answer_start]
         return {
             "instruction_tokens": [self.processor.decode([token]) for token in instruction_ids],
             "hidden_states": hidden_states,
@@ -116,6 +128,7 @@ def main():
     if not any(arg == "--lvlm" or arg.startswith("--lvlm=") for arg in sys.argv[1:]):
         sys.argv.extend(["--lvlm", QWEN_KEY])
     from evaluate import main as evaluate_main
+
     evaluate_main()
 
 

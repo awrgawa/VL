@@ -1,32 +1,31 @@
-"""Freeze the final six-prompt evaluation before any GPU scoring.
+"""Prepare the final split of 1,000 new MSCOCO images and 2,838 reused images."""
 
-Run this file from VL, or call prepare(). The two historical cohorts retain
-their original pair IDs and labels, excluding every main 9173 reproduction
-validation image and both false-premise validation lists by filename across
-datasets. The historical rows are reuse analyses, not an independent test.
-
-The fresh COCO sample has one present and one plausible absent target per
-image. It excludes all historical images, all POPE images, caption seeds,
-pilot images and calibration/probe sets. Keep the co-occurrence population
-and prompts identical to the earlier COCO sampling protocol. Report this
-new cohort separately. No detector settings or model predictions are read.
-"""
+import argparse
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
 from false_premise_common import (
-    DATASETS, NATURAL_CONDITIONS, PROJECT_ROOT, TEACHER_CONDITIONS,
-    _dataset_sha256, _mscoco_split, _reviewed_pairs, load_manifest,
+    DATASETS,
+    NATURAL_CONDITIONS,
+    PROJECT_ROOT,
+    TEACHER_CONDITIONS,
+    _dataset_sha256,
+    _mscoco_split,
+    _reviewed_pairs,
+    load_manifest,
 )
 from false_premise_scale_manifest import caption_exclusions, filenames
-from sweep_pope import write_report
+from manifests import check_images, install, reference
+from report_io import write_report
 
 SEED = 9175
 RESULTS = PROJECT_ROOT / "results"
 ROOT = RESULTS / "false_premise_final_9175"
-HISTORY = {"9173": RESULTS / "false_premise_9173/manifest.json",
-           "9174": RESULTS / "false_premise_scale_9174/manifest.json"}
+HISTORY = {
+    "9173": RESULTS / "false_premise_9173/manifest.json",
+    "9174": RESULTS / "false_premise_scale_9174/manifest.json",
+}
 COUNTS = {
     "pope": {"9173": 200, "9174": 148},
     "objects365": {"9173": 242, "9174": 1000},
@@ -47,8 +46,13 @@ def exclusions(history):
         for split in data["datasets"].values():
             val.update(filenames(split["validation"]))
             prior.update(filenames(split["test"]))
-    pope = set().union(*(filenames(data["datasets"]["pope"][s])
-                        for data in history.values() for s in ("validation", "test")))
+    pope = set().union(
+        *(
+            filenames(data["datasets"]["pope"][s])
+            for data in history.values()
+            for s in ("validation", "test")
+        )
+    )
     if len(pope) != 500:
         raise ValueError("Missing part of the original POPE pool")
     for model in ("llava-1.5-7b-hf", "QwenVL3", "llava-one-version1.5"):
@@ -56,8 +60,11 @@ def exclusions(history):
         val.update(record["images"]["validation"])
         prior.update(record["images"]["test"])
         prior.update(record["excluded_pilot_images"])
-    for name in ("caption_manifest.json", "calibration_manifest.json",
-                 "qwen_prompt_probe/manifest.json"):
+    for name in (
+        "caption_manifest.json",
+        "calibration_manifest.json",
+        "qwen_prompt_probe/manifest.json",
+    ):
         for split in source(rep / name)["datasets"].values():
             val.update(filenames(split["validation"]))
             prior.update(filenames(split["test"]))
@@ -96,36 +103,49 @@ def validate(data, history, val, prior):
         split = data["datasets"][ds]
         if split["validation"]:
             raise ValueError("This evaluation has no tuning split")
-        old = {(cohort, row["pair_id"]): row for cohort, obj in history.items()
-               for row in obj["datasets"][ds]["test"] if Path(row["image"]).name not in val}
+        check_images(split["test"])
+        old = {
+            (cohort, row["pair_id"]): row
+            for cohort, obj in history.items()
+            for row in obj["datasets"][ds]["test"]
+            if Path(row["image"]).name not in val
+        }
         groups = defaultdict(list)
         counts = Counter()
         for row in split["test"]:
             cohort, key = row["cohort"], row["pair_id"]
             name = Path(row["image"]).name
-            if (row["dataset"] != ds or row["split"] != "test" or name in val
-                    or key in seen_ids or name in seen_images
-                    or set(row["natural_questions"]) != set(NATURAL_CONDITIONS)
-                    or set(row["questions"]) != set(TEACHER_CONDITIONS)
-                    or any(row["natural_questions"][c] != row["questions"][c]
-                           for c in ("conditional", "presupposing"))
-                    or not (PROJECT_ROOT / row["image"]).is_file()):
+            if (
+                row["dataset"] != ds
+                or row["split"] != "test"
+                or name in val
+                or key in seen_ids
+                or name in seen_images
+                or set(row["natural_questions"]) != set(NATURAL_CONDITIONS)
+                or set(row["questions"]) != set(TEACHER_CONDITIONS)
+                or any(
+                    row["natural_questions"][c] != row["questions"][c]
+                    for c in ("conditional", "presupposing")
+                )
+            ):
                 raise ValueError(f"Invalid row {ds}/{key}")
             if cohort == "fresh":
                 if ds != "mscoco" or name in prior:
                     raise ValueError(f"Invalid fresh sample {name}")
             else:
                 original = old.pop((cohort, key))
-                if (any(row[k] != v for k, v in original.items() if k != "natural_questions")
-                        or any(row["natural_questions"][k] != v
-                               for k, v in original["natural_questions"].items())):
+                if any(row[k] != v for k, v in original.items() if k != "natural_questions") or any(
+                    row["natural_questions"][k] != v for k, v in original["natural_questions"].items()
+                ):
                     raise ValueError(f"Historical pair changed: {key}")
             groups[name].append(row)
             seen_ids.add(key)
         for name, rows in groups.items():
-            if (sorted(r["label"] for r in rows) != [0, 1]
-                    or len({r["target"] for r in rows}) != 2
-                    or len({r["cohort"] for r in rows}) != 1):
+            if (
+                sorted(r["label"] for r in rows) != [0, 1]
+                or len({r["target"] for r in rows}) != 2
+                or len({r["cohort"] for r in rows}) != 1
+            ):
                 raise ValueError(f"Invalid pair grouping: {name}")
             counts[rows[0]["cohort"]] += 1
         if counts != COUNTS[ds] or old:
@@ -133,30 +153,64 @@ def validate(data, history, val, prior):
         seen_images.update(groups)
 
 
-def prepare(root=ROOT):
-    """Write once, then validate and reuse without changing the file on disk."""
-    root.mkdir(parents=True, exist_ok=True)
+def prepare(root=ROOT, *, from_history=False):
+    """Use the published split or reconstruct exclusions from all prior runs."""
     path = root / "manifest.json"
-    history = {key: load_manifest(src) for key, src in HISTORY.items()}
-    hashes = {key: _dataset_sha256(src) for key, src in HISTORY.items()}
+    inputs = HISTORY if from_history else {key: reference(int(key)) for key in HISTORY}
+    history = {key: load_manifest(src) for key, src in inputs.items()}
+    hashes = {key: _dataset_sha256(src) for key, src in inputs.items()}
+    if not from_history:
+        source = reference(SEED)
+        data = load_manifest(source)
+        if (
+            data["seed"] != SEED
+            or data["history_sha256"] != hashes
+            or data["cohort_images"] != COUNTS
+            or data["fresh_excluded_coco_images"] != 14828
+        ):
+            raise ValueError("Unexpected source splits or cohort counts")
+        # Recheck overlap with both studies. The pinned digest also covers the
+        # remaining exclusions from the original caption and POPE pilot runs.
+        prior = set()
+        for study in history.values():
+            for split in study["datasets"].values():
+                prior.update(filenames(split["validation"] + split["test"]))
+        validate(data, history, set(data["validation_filenames"]), prior)
+        return install(source, path)
+
+    root.mkdir(parents=True, exist_ok=True)
     val, prior, pope, sources = exclusions(history)
     if path.exists():
         data = load_manifest(path)
-        if (data["seed"] != SEED or data["history_sha256"] != hashes
-                or data["exclusion_sources_sha256"] != sources):
+        if (
+            data["seed"] != SEED
+            or data["history_sha256"] != hashes
+            or data["exclusion_sources_sha256"] != sources
+        ):
             raise ValueError("Frozen manifest inputs changed")
         validate(data, history, val, prior)
         return path
 
-    data = dict(schema_version=1, seed=SEED, validation_images=0, cohort_images=COUNTS,
-                test_images={ds: sum(counts.values()) for ds, counts in COUNTS.items()},
-                natural_conditions=NATURAL_CONDITIONS, teacher_conditions=TEACHER_CONDITIONS,
-                history_sha256=hashes, exclusion_sources_sha256=sources,
-                validation_filenames=sorted(val), fresh_excluded_coco_images=len(prior),
-                cohort_policy={"9173": "Reused after validation exclusion",
-                               "9174": "Reused after validation exclusion, six prompts restored",
-                               "fresh": "Separate MSCOCO sample, never pool with reused images"},
-                provenance={}, datasets={})
+    data = dict(
+        schema_version=1,
+        seed=SEED,
+        validation_images=0,
+        cohort_images=COUNTS,
+        test_images={ds: sum(counts.values()) for ds, counts in COUNTS.items()},
+        natural_conditions=NATURAL_CONDITIONS,
+        teacher_conditions=TEACHER_CONDITIONS,
+        history_sha256=hashes,
+        exclusion_sources_sha256=sources,
+        validation_filenames=sorted(val),
+        fresh_excluded_coco_images=len(prior),
+        cohort_policy={
+            "9173": "Reused after validation exclusion",
+            "9174": "Reused after validation exclusion, six prompts restored",
+            "fresh": "Separate MSCOCO sample, never pool with reused images",
+        },
+        provenance={},
+        datasets={},
+    )
     for ds in DATASETS:
         lookup, provenance = restored_questions(ds, history, pope)
         rows = []
@@ -182,4 +236,10 @@ def prepare(root=ROOT):
 
 
 if __name__ == "__main__":
-    print(prepare())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--from-history",
+        action="store_true",
+        help="Use the original historical runs to check or build the split",
+    )
+    print(prepare(from_history=parser.parse_args().from_history))

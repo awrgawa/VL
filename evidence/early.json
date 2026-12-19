@@ -1,0 +1,1702 @@
+{
+  "units": "Percent and percentage points. Metric pairs are [AUROC, AP]. Mentions are [present, absent].",
+  "reproduction": [
+    {
+      "dataset": "MSCOCO",
+      "model": "LLaVA",
+      "method": "InsLen",
+      "setting": "InsLen/i24_r32_t22/emitted/raw/v1.0_w0.6",
+      "paper": [
+        86.93,
+        96.38
+      ],
+      "midterm": [
+        86.26,
+        95.61
+      ],
+      "validation": [
+        89.58592249463338,
+        96.65809680571805
+      ],
+      "test": [
+        90.30351527403414,
+        96.51787455570383
+      ],
+      "test_auroc_ci95": [
+        87.62461611437644,
+        92.41266439085372
+      ]
+    },
+    {
+      "dataset": "MSCOCO",
+      "model": "LLaVA",
+      "method": "GLSIM",
+      "setting": "GLSIM/i24_r31/paper/emitted/all/v1.0_k32_w0.5",
+      "paper": [
+        83.24,
+        93.81
+      ],
+      "midterm": [
+        82.31,
+        93.37
+      ],
+      "validation": [
+        87.2867472601966,
+        96.10263057085274
+      ],
+      "test": [
+        83.97981244384546,
+        94.53030552688423
+      ],
+      "test_auroc_ci95": [
+        80.85179820043192,
+        86.53253713424166
+      ]
+    },
+    {
+      "dataset": "MSCOCO",
+      "model": "LLaVA",
+      "method": "SVAR",
+      "setting": "SVAR/1-4/predictor",
+      "paper": [
+        73.97,
+        91.33
+      ],
+      "midterm": [
+        75.27,
+        92.05
+      ],
+      "validation": [
+        84.46785673935148,
+        94.64164017919423
+      ],
+      "test": [
+        83.27226527403414,
+        94.27044311855272
+      ],
+      "test_auroc_ci95": [
+        80.47354902526043,
+        85.97968186373876
+      ]
+    },
+    {
+      "dataset": "MSCOCO",
+      "model": "Qwen",
+      "method": "InsLen",
+      "setting": "InsLen/i28_r36_t22/predictor/raw/v1.0_w0.8",
+      "paper": [
+        81.02,
+        96.7
+      ],
+      "midterm": [
+        77.0,
+        93.43
+      ],
+      "validation": [
+        77.67030253138506,
+        91.24997450265636
+      ],
+      "test": [
+        72.3819182539431,
+        90.19799299079885
+      ],
+      "test_auroc_ci95": [
+        68.58489292000574,
+        76.19749815417151
+      ]
+    },
+    {
+      "dataset": "MSCOCO",
+      "model": "Qwen",
+      "method": "GLSIM",
+      "setting": "GLSIM/i36_r34/paper/emitted/raw/v1.0_k16_w0.7",
+      "paper": [
+        73.32,
+        93.41
+      ],
+      "midterm": [
+        52.24,
+        82.07
+      ],
+      "validation": [
+        72.68985387939907,
+        88.34175306159086
+      ],
+      "test": [
+        72.47963743542611,
+        90.4226556844665
+      ],
+      "test_auroc_ci95": [
+        67.9189424095791,
+        76.43843165827002
+      ]
+    },
+    {
+      "dataset": "MSCOCO",
+      "model": "Qwen",
+      "method": "SVAR",
+      "setting": "SVAR/1-16/emitted",
+      "paper": [
+        75.36,
+        93.44
+      ],
+      "midterm": [
+        73.47,
+        91.79
+      ],
+      "validation": [
+        77.09633898150055,
+        92.25635739807568
+      ],
+      "test": [
+        76.2082844737426,
+        92.54401868476558
+      ],
+      "test_auroc_ci95": [
+        72.79541645497464,
+        79.31715679645784
+      ]
+    },
+    {
+      "dataset": "MSCOCO",
+      "model": "OneVision",
+      "method": "InsLen",
+      "setting": "InsLen/i35_r35_t35/predictor/all/v0.1_w0.6",
+      "paper": [
+        82.41,
+        96.99
+      ],
+      "midterm": [
+        81.01,
+        95.22
+      ],
+      "validation": [
+        84.52904378909741,
+        96.69059080726501
+      ],
+      "test": [
+        85.11568742567252,
+        95.83448378622764
+      ],
+      "test_auroc_ci95": [
+        82.12142086165844,
+        87.94540163553492
+      ]
+    },
+    {
+      "dataset": "MSCOCO",
+      "model": "OneVision",
+      "method": "GLSIM",
+      "setting": "GLSIM/i32_r32/release/predictor/all/v0.1_k16_w0.7",
+      "paper": [
+        68.03,
+        93.24
+      ],
+      "midterm": [
+        67.18,
+        89.55
+      ],
+      "validation": [
+        79.36014298480785,
+        93.30870746813909
+      ],
+      "test": [
+        78.43938641256078,
+        92.22873416346286
+      ],
+      "test_auroc_ci95": [
+        74.84558754376594,
+        81.77995671165864
+      ]
+    },
+    {
+      "dataset": "MSCOCO",
+      "model": "OneVision",
+      "method": "SVAR",
+      "setting": "SVAR/10-13/emitted",
+      "paper": [
+        73.08,
+        95.13
+      ],
+      "midterm": [
+        72.71,
+        92.82
+      ],
+      "validation": [
+        78.54512957998212,
+        94.51143027214025
+      ],
+      "test": [
+        75.92768218699665,
+        92.56643431477494
+      ],
+      "test_auroc_ci95": [
+        71.82083875686459,
+        79.72140601405503
+      ]
+    },
+    {
+      "dataset": "Objects365",
+      "model": "LLaVA",
+      "method": "InsLen",
+      "setting": "InsLen/i24_r32_t22/emitted/raw/v1.0_w0.6",
+      "paper": [
+        76.32,
+        78.49
+      ],
+      "midterm": [
+        74.26,
+        87.42
+      ],
+      "validation": [
+        76.68288896813577,
+        88.40846560893742
+      ],
+      "test": [
+        76.0981245001429,
+        86.89796456333589
+      ],
+      "test_auroc_ci95": [
+        73.46048790002773,
+        78.66748066243183
+      ]
+    },
+    {
+      "dataset": "Objects365",
+      "model": "LLaVA",
+      "method": "GLSIM",
+      "setting": "GLSIM/i28_r28/paper/emitted/all/v1.0_k32_w0.3",
+      "paper": [
+        72.16,
+        76.04
+      ],
+      "midterm": [
+        71.04,
+        84.04
+      ],
+      "validation": [
+        73.38948207505611,
+        85.81253393893249
+      ],
+      "test": [
+        75.50394001474653,
+        85.82359566395341
+      ],
+      "test_auroc_ci95": [
+        72.5757297619339,
+        78.14692946661063
+      ]
+    },
+    {
+      "dataset": "Objects365",
+      "model": "LLaVA",
+      "method": "SVAR",
+      "setting": "SVAR/10-13/emitted",
+      "paper": [
+        68.18,
+        76.82
+      ],
+      "midterm": [
+        68.49,
+        83.83
+      ],
+      "validation": [
+        65.51152692412577,
+        83.15577232967924
+      ],
+      "test": [
+        68.36520009895068,
+        83.178422152335
+      ],
+      "test_auroc_ci95": [
+        65.52231986098086,
+        71.27199530602086
+      ]
+    },
+    {
+      "dataset": "Objects365",
+      "model": "Qwen",
+      "method": "InsLen",
+      "setting": "InsLen/i35_r35_t35/predictor/all/v1.0_w0.8",
+      "paper": [
+        77.44,
+        80.12
+      ],
+      "midterm": [
+        54.23,
+        73.98
+      ],
+      "validation": [
+        67.74565072437413,
+        80.50751837046667
+      ],
+      "test": [
+        68.39286989531008,
+        81.74157358020919
+      ],
+      "test_auroc_ci95": [
+        66.06994177018551,
+        70.68267240417913
+      ]
+    },
+    {
+      "dataset": "Objects365",
+      "model": "Qwen",
+      "method": "GLSIM",
+      "setting": "GLSIM/i36_r34/paper/emitted/raw/v1.0_k16_w0.1",
+      "paper": [
+        69.33,
+        72.61
+      ],
+      "midterm": [
+        41.97,
+        61.82
+      ],
+      "validation": [
+        72.63193858938541,
+        80.34842053921791
+      ],
+      "test": [
+        73.59735887106021,
+        80.88547194376105
+      ],
+      "test_auroc_ci95": [
+        71.61587799953796,
+        75.79046600741195
+      ]
+    },
+    {
+      "dataset": "Objects365",
+      "model": "Qwen",
+      "method": "SVAR",
+      "setting": "SVAR/19-22/emitted",
+      "paper": [
+        70.84,
+        78.63
+      ],
+      "midterm": [
+        60.71,
+        75.59
+      ],
+      "validation": [
+        76.02842390076432,
+        83.00618237929653
+      ],
+      "test": [
+        76.3499325500535,
+        83.76015912471414
+      ],
+      "test_auroc_ci95": [
+        74.50312086427834,
+        78.72220596168594
+      ]
+    },
+    {
+      "dataset": "Objects365",
+      "model": "OneVision",
+      "method": "InsLen",
+      "setting": "InsLen/i36_r34_t-1/predictor/all/v1.0_w0.8",
+      "paper": [
+        72.66,
+        81.73
+      ],
+      "midterm": [
+        63.79,
+        84.82
+      ],
+      "validation": [
+        67.81518661518662,
+        83.28076384272984
+      ],
+      "test": [
+        71.33821492182861,
+        87.18353647965162
+      ],
+      "test_auroc_ci95": [
+        68.33074097478932,
+        74.3007206214127
+      ]
+    },
+    {
+      "dataset": "Objects365",
+      "model": "OneVision",
+      "method": "GLSIM",
+      "setting": "GLSIM/i36_r34/paper/emitted/raw/v1.0_k16_w0.5",
+      "paper": [
+        67.56,
+        70.91
+      ],
+      "midterm": [
+        63.05,
+        81.45
+      ],
+      "validation": [
+        67.61492921492922,
+        81.84843016583214
+      ],
+      "test": [
+        69.97242562174286,
+        85.17730302385121
+      ],
+      "test_auroc_ci95": [
+        66.90402620373068,
+        72.95476961165824
+      ]
+    },
+    {
+      "dataset": "Objects365",
+      "model": "OneVision",
+      "method": "SVAR",
+      "setting": "SVAR/10-29/emitted",
+      "paper": [
+        67.86,
+        80.13
+      ],
+      "midterm": [
+        67.69,
+        85.85
+      ],
+      "validation": [
+        69.44195624195623,
+        83.5792635622635
+      ],
+      "test": [
+        70.51705257602745,
+        86.15925393703094
+      ],
+      "test_auroc_ci95": [
+        67.96808489605817,
+        73.16069797827149
+      ]
+    },
+    {
+      "dataset": "POPE",
+      "model": "LLaVA",
+      "method": "InsLen",
+      "setting": "InsLen/i32_r31_t31/emitted/lens/v1.0_w0.2",
+      "paper": [
+        83.94,
+        96.14
+      ],
+      "midterm": [
+        60.25,
+        90.95
+      ],
+      "validation": [
+        70.78027990177463,
+        92.82297753212293
+      ],
+      "test": [
+        72.58233731666891,
+        93.78995159793861
+      ],
+      "test_auroc_ci95": [
+        69.59018853586451,
+        75.63059425211598
+      ]
+    },
+    {
+      "dataset": "POPE",
+      "model": "LLaVA",
+      "method": "GLSIM",
+      "setting": "GLSIM/i28_r31/release/predictor/all/v0.1_k32_w0.7",
+      "paper": [
+        70.13,
+        87.32
+      ],
+      "midterm": [
+        39.66,
+        81.73
+      ],
+      "validation": [
+        63.17175534048798,
+        90.15297855116074
+      ],
+      "test": [
+        61.88917632045887,
+        89.51739269366243
+      ],
+      "test_auroc_ci95": [
+        57.772514501870084,
+        65.54354055006498
+      ]
+    },
+    {
+      "dataset": "POPE",
+      "model": "LLaVA",
+      "method": "SVAR",
+      "setting": "SVAR/blocks_1_8",
+      "paper": [
+        51.62,
+        85.21
+      ],
+      "midterm": [
+        39.53,
+        83.46
+      ],
+      "validation": [
+        49.55713628641731,
+        85.47210688320834
+      ],
+      "test": [
+        48.41587758380925,
+        86.69676505108892
+      ],
+      "test_auroc_ci95": [
+        44.83141958412224,
+        52.19048075373859
+      ]
+    },
+    {
+      "dataset": "POPE",
+      "model": "Qwen",
+      "method": "InsLen",
+      "setting": "InsLen/i28_r35_t27/emitted/all/v1.0_w0.6",
+      "paper": [
+        75.42,
+        93.7
+      ],
+      "midterm": [
+        53.59,
+        89.08
+      ],
+      "validation": [
+        74.81220252749992,
+        94.79051713682185
+      ],
+      "test": [
+        71.81047169258217,
+        95.27837937246788
+      ],
+      "test_auroc_ci95": [
+        68.8703923525919,
+        74.31503985658637
+      ]
+    },
+    {
+      "dataset": "POPE",
+      "model": "Qwen",
+      "method": "GLSIM",
+      "setting": "GLSIM/i36_r34/paper/emitted/raw/v1.0_k16_w0.7",
+      "paper": [
+        68.24,
+        88.44
+      ],
+      "midterm": [
+        51.74,
+        89.72
+      ],
+      "validation": [
+        78.03739988093422,
+        96.05721498166837
+      ],
+      "test": [
+        76.66754280617518,
+        95.94431710243387
+      ],
+      "test_auroc_ci95": [
+        73.72318267535833,
+        79.69184558426198
+      ]
+    },
+    {
+      "dataset": "POPE",
+      "model": "Qwen",
+      "method": "SVAR",
+      "setting": "SVAR/10-13/predictor",
+      "paper": [
+        61.47,
+        88.23
+      ],
+      "midterm": [
+        49.92,
+        89.15
+      ],
+      "validation": [
+        54.77870813320411,
+        90.33698306212472
+      ],
+      "test": [
+        51.628710343608994,
+        89.97379196011516
+      ],
+      "test_auroc_ci95": [
+        47.46281341632695,
+        55.33742599181514
+      ]
+    },
+    {
+      "dataset": "POPE",
+      "model": "OneVision",
+      "method": "InsLen",
+      "setting": "InsLen/i32_r34_t32/emitted/raw/v0.1_w0.2",
+      "paper": [
+        76.5,
+        95.9
+      ],
+      "midterm": [
+        80.8,
+        96.9
+      ],
+      "validation": [
+        76.73148457683466,
+        94.56510924382333
+      ],
+      "test": [
+        78.92039667346833,
+        95.9211681120499
+      ],
+      "test_auroc_ci95": [
+        75.394931505897,
+        82.5664221004108
+      ]
+    },
+    {
+      "dataset": "POPE",
+      "model": "OneVision",
+      "method": "GLSIM",
+      "setting": "GLSIM/i28_r35/paper/emitted/all/v1.0_k16_w0.1",
+      "paper": [
+        60.6,
+        87.89
+      ],
+      "midterm": [
+        48.9,
+        88.4
+      ],
+      "validation": [
+        59.64167366786829,
+        91.21789838878502
+      ],
+      "test": [
+        57.49550924231009,
+        91.77746019982187
+      ],
+      "test_auroc_ci95": [
+        53.4978490242219,
+        61.34515537314991
+      ]
+    },
+    {
+      "dataset": "POPE",
+      "model": "OneVision",
+      "method": "SVAR",
+      "setting": "SVAR/10-13/emitted",
+      "paper": [
+        63.62,
+        85.0
+      ],
+      "midterm": [
+        43.6,
+        87.3
+      ],
+      "validation": [
+        52.649993461636804,
+        89.66934174385966
+      ],
+      "test": [
+        54.907944893292296,
+        91.64194951218991
+      ],
+      "test_auroc_ci95": [
+        51.387033183520046,
+        58.08770335308533
+      ]
+    }
+  ],
+  "yes_only": [
+    {
+      "model": "LLaVA",
+      "method": "InsLen",
+      "yes_setting": "InsLen/i24_r32_t18/emitted/all/v0.1_w0.6",
+      "midterm": [
+        78.8,
+        95.0
+      ],
+      "filter_only": [
+        82.29583978166801,
+        96.05312800871793
+      ],
+      "validation": [
+        84.20091593718595,
+        95.85526970725215
+      ],
+      "test": [
+        83.0864466897334,
+        96.37641352866687
+      ],
+      "test_auroc_ci95": [
+        79.9835241904342,
+        85.79752769853735
+      ]
+    },
+    {
+      "model": "LLaVA",
+      "method": "GLSIM",
+      "yes_setting": "GLSIM/i31_r30/release/predictor/all/v0.1_k32_w0.7",
+      "midterm": [
+        38.2,
+        84.3
+      ],
+      "filter_only": [
+        67.44436684238677,
+        91.87840932550613
+      ],
+      "validation": [
+        75.06666727204485,
+        94.06831444735268
+      ],
+      "test": [
+        69.46301229675768,
+        92.49485391612716
+      ],
+      "test_auroc_ci95": [
+        66.27115944027771,
+        72.99011916953282
+      ]
+    },
+    {
+      "model": "LLaVA",
+      "method": "SVAR",
+      "yes_setting": "SVAR/1-4/emitted",
+      "midterm": [
+        41.0,
+        84.9
+      ],
+      "filter_only": [
+        49.997385059784946,
+        86.87266038854585
+      ],
+      "validation": [
+        53.383912680251356,
+        86.25718844019616
+      ],
+      "test": [
+        49.30862663427673,
+        86.3767117481053
+      ],
+      "test_auroc_ci95": [
+        45.70091917070237,
+        53.00992175487886
+      ]
+    },
+    {
+      "model": "Qwen",
+      "method": "InsLen",
+      "yes_setting": "InsLen/i35_r35_t35/emitted/lens/v1.0_w0.2",
+      "midterm": [
+        69.7,
+        95.5
+      ],
+      "filter_only": [
+        87.09261118550525,
+        98.50962706469011
+      ],
+      "validation": [
+        90.19826935126333,
+        98.69342751531781
+      ],
+      "test": [
+        88.16702298960816,
+        98.85844762227252
+      ],
+      "test_auroc_ci95": [
+        84.74385215474041,
+        90.94907131439108
+      ]
+    },
+    {
+      "model": "Qwen",
+      "method": "GLSIM",
+      "yes_setting": "GLSIM/i36_r34/release/predictor/all/v0.1_k16_w0.7",
+      "midterm": [
+        55.4,
+        93.1
+      ],
+      "filter_only": [
+        72.61483458516085,
+        96.61609498719451
+      ],
+      "validation": [
+        78.75815191164914,
+        97.39414139583745
+      ],
+      "test": [
+        75.96412859630497,
+        97.31392914166067
+      ],
+      "test_auroc_ci95": [
+        71.88867778388209,
+        80.3310427676468
+      ]
+    },
+    {
+      "model": "Qwen",
+      "method": "SVAR",
+      "yes_setting": "SVAR/blocks_5_18",
+      "midterm": [
+        50.2,
+        92.1
+      ],
+      "filter_only": [
+        49.80320000952737,
+        92.5330926951749
+      ],
+      "validation": [
+        55.853195120419265,
+        92.75030756800354
+      ],
+      "test": [
+        48.29237281595022,
+        92.14455294581424
+      ],
+      "test_auroc_ci95": [
+        42.74059782059403,
+        53.81300315013892
+      ]
+    },
+    {
+      "model": "OneVision",
+      "method": "InsLen",
+      "yes_setting": "InsLen/i32_r34_t32/emitted/all/v0.1_w0.6",
+      "midterm": [
+        84.7,
+        98.9
+      ],
+      "filter_only": [
+        73.85045052124259,
+        97.63143460304626
+      ],
+      "validation": [
+        92.63324299909665,
+        99.20228339813414
+      ],
+      "test": [
+        87.58661580443759,
+        99.1262433498492
+      ],
+      "test_auroc_ci95": [
+        84.64883938456579,
+        89.92853459362358
+      ]
+    },
+    {
+      "model": "OneVision",
+      "method": "GLSIM",
+      "yes_setting": "GLSIM/i28_r35/same/emitted/raw/v1.0_k16_w0.7",
+      "midterm": [
+        35.5,
+        91.6
+      ],
+      "filter_only": [
+        49.81658880173732,
+        94.7450378055436
+      ],
+      "validation": [
+        65.27868112014454,
+        94.6679863369797
+      ],
+      "test": [
+        61.33803856576133,
+        96.28038152026878
+      ],
+      "test_auroc_ci95": [
+        54.139670754814404,
+        67.59998594564782
+      ]
+    },
+    {
+      "model": "OneVision",
+      "method": "SVAR",
+      "yes_setting": "SVAR/16-19/predictor",
+      "midterm": [
+        48.5,
+        93.9
+      ],
+      "filter_only": [
+        54.428091618685684,
+        95.20371199105105
+      ],
+      "validation": [
+        57.20618789521228,
+        92.49011038272059
+      ],
+      "test": [
+        41.970953047685725,
+        93.24225341255432
+      ],
+      "test_auroc_ci95": [
+        34.8880971253902,
+        49.25283626482759
+      ]
+    }
+  ],
+  "midterm": {
+    "pope": {
+      "pairs": 5127,
+      "find_scored": 5127,
+      "auroc": {
+        "conditional": {
+          "LocalVisualSimilarity": 88.20856296296297,
+          "S_cafe": 46.12595555555556,
+          "CLS": 83.59477037037037,
+          "ContextConsistency": 57.10433333333334,
+          "InstructionConfidence": 49.785807407407404,
+          "CCS": 50.6909037037037,
+          "InsLen": 63.53651851851853,
+          "GLSIM": 83.98797037037036,
+          "SVAR": 70.08802962962962
+        },
+        "more_neutral": {
+          "LocalVisualSimilarity": 88.59288148148148,
+          "S_cafe": 50.69155555555555,
+          "CLS": 86.2561037037037,
+          "ContextConsistency": 64.21977037037038,
+          "InstructionConfidence": 49.998192592592595,
+          "CCS": 51.51481481481481,
+          "InsLen": 66.70971851851851,
+          "GLSIM": 86.17161481481482,
+          "SVAR": 77.95057777777778
+        },
+        "presupposing": {
+          "LocalVisualSimilarity": 86.84734814814816,
+          "S_cafe": 58.733622222222216,
+          "CLS": 84.93333333333334,
+          "ContextConsistency": 56.95662962962963,
+          "InstructionConfidence": 59.13405185185185,
+          "CCS": 59.737118518518514,
+          "InsLen": 70.60155555555555,
+          "GLSIM": 64.6074962962963,
+          "SVAR": 57.85942962962963
+        },
+        "false_premise_2": {
+          "LocalVisualSimilarity": 87.90971111111111,
+          "S_cafe": 38.296266666666675,
+          "CLS": 78.66032592592592,
+          "ContextConsistency": 44.08304444444444,
+          "InstructionConfidence": 38.721155555555555,
+          "CCS": 38.1832,
+          "InsLen": 49.75056296296296,
+          "GLSIM": 75.42694074074076,
+          "SVAR": 59.325362962962956
+        },
+        "real_false_premise": {
+          "LocalVisualSimilarity": 84.57502222222223,
+          "S_cafe": 61.817333333333345,
+          "CLS": 84.24699259259259,
+          "ContextConsistency": 42.741859259259265,
+          "InstructionConfidence": 61.34109629629631,
+          "CCS": 60.360755555555556,
+          "InsLen": 69.70122962962962,
+          "GLSIM": 67.86241481481483,
+          "SVAR": 55.28677037037038
+        },
+        "find_only": {
+          "InsLen": 44.37162962962963,
+          "GLSIM": 72.66831851851853,
+          "SVAR": 60.88493333333332,
+          "CLS": 79.89265925925926,
+          "CCS": 32.69525185185185,
+          "LocalVisualSimilarity": 87.868,
+          "S_cafe": 33.0256,
+          "InstructionConfidence": 32.13408888888889,
+          "ContextConsistency": 52.32572592592592
+        }
+      },
+      "repeated_with_where_confidence": 69.9949037037037,
+      "repeated_peak_before_second": 43,
+      "stratified_sample": 50
+    },
+    "objects365": {
+      "pairs": 10000,
+      "find_scored": 9989,
+      "auroc": {
+        "conditional": {
+          "LocalVisualSimilarity": 73.181498,
+          "S_cafe": 62.082649999999994,
+          "CLS": 73.04659,
+          "ContextConsistency": 55.160798000000014,
+          "InstructionConfidence": 63.73835000000001,
+          "CCS": 63.986478000000005,
+          "InsLen": 69.479912,
+          "GLSIM": 66.89844000000001,
+          "SVAR": 60.122871999999994
+        },
+        "more_neutral": {
+          "LocalVisualSimilarity": 74.62883199999999,
+          "S_cafe": 56.764176,
+          "CLS": 73.82817,
+          "ContextConsistency": 61.250164,
+          "InstructionConfidence": 58.52944200000001,
+          "CCS": 59.422487999999994,
+          "InsLen": 66.930268,
+          "GLSIM": 72.06794000000001,
+          "SVAR": 65.063382
+        },
+        "presupposing": {
+          "LocalVisualSimilarity": 74.18134400000001,
+          "S_cafe": 56.09826200000001,
+          "CLS": 73.046316,
+          "ContextConsistency": 53.66816800000001,
+          "InstructionConfidence": 63.38134600000001,
+          "CCS": 63.617259999999995,
+          "InsLen": 68.927096,
+          "GLSIM": 64.739706,
+          "SVAR": 57.46794200000001
+        },
+        "false_premise_2": {
+          "LocalVisualSimilarity": 73.46935400000001,
+          "S_cafe": 38.712004,
+          "CLS": 62.406278,
+          "ContextConsistency": 58.78065600000001,
+          "InstructionConfidence": 40.632168,
+          "CCS": 41.100944,
+          "InsLen": 47.794488,
+          "GLSIM": 65.65171600000001,
+          "SVAR": 54.330278
+        },
+        "real_false_premise": {
+          "LocalVisualSimilarity": 72.836184,
+          "S_cafe": 63.46617400000001,
+          "CLS": 74.10218,
+          "ContextConsistency": 62.822494000000006,
+          "InstructionConfidence": 67.13819400000001,
+          "CCS": 68.166262,
+          "InsLen": 72.236112,
+          "GLSIM": 67.84417599999999,
+          "SVAR": 53.644009999999994
+        },
+        "find_only": {
+          "InsLen": 60.38690771840693,
+          "GLSIM": 68.77732659884231,
+          "SVAR": 57.13476133791525,
+          "CLS": 70.96576959776097,
+          "CCS": 53.98177102938951,
+          "LocalVisualSimilarity": 75.03481256257261,
+          "S_cafe": 47.09695138323813,
+          "InstructionConfidence": 52.6401404079965,
+          "ContextConsistency": 66.00950939381964
+        }
+      },
+      "repeated_with_where_confidence": 69.05923999999999,
+      "repeated_peak_before_second": 46,
+      "stratified_sample": 50
+    }
+  },
+  "initial": {
+    "LLaVA/POPE": {
+      "validation_mentions": [
+        38,
+        1
+      ],
+      "test_mentions": [
+        166,
+        6
+      ],
+      "test_caption": [
+        93.67469879518072,
+        99.75871408090558
+      ],
+      "natural_pairs": 500,
+      "natural_C_Repeated": [
+        61.8352,
+        51.95839999999999
+      ],
+      "primary": {
+        "InsLen": [
+          60.68,
+          68.4656
+        ],
+        "LSS": [
+          86.0496,
+          85.0576
+        ],
+        "delta_G_ci95": [
+          6.244640000000016,
+          11.302480000000001
+        ]
+      },
+      "paraphrase": {
+        "InsLen": [
+          71.50559999999999,
+          62.182399999999994
+        ],
+        "LSS": [
+          86.38239999999999,
+          86.04799999999999
+        ],
+        "delta_G_ci95": [
+          -12.126399999999993,
+          -5.796559999999992
+        ]
+      }
+    },
+    "LLaVA/MSCOCO": {
+      "validation_mentions": [
+        49,
+        6
+      ],
+      "test_mentions": [
+        205,
+        12
+      ],
+      "test_caption": [
+        83.0081300813008,
+        98.80739237877634
+      ],
+      "natural_pairs": 500,
+      "natural_C_Repeated": [
+        74.31840000000001,
+        37.52960000000001
+      ],
+      "primary": {
+        "InsLen": [
+          71.928,
+          77.8768
+        ],
+        "LSS": [
+          82.92960000000001,
+          80.85280000000002
+        ],
+        "delta_G_ci95": [
+          5.439760000000001,
+          10.750639999999992
+        ]
+      },
+      "paraphrase": {
+        "InsLen": [
+          71.2336,
+          79.6912
+        ],
+        "LSS": [
+          81.7872,
+          82.536
+        ],
+        "delta_G_ci95": [
+          3.683039999999998,
+          11.622799999999996
+        ]
+      }
+    },
+    "LLaVA/Objects365": {
+      "validation_mentions": [
+        24,
+        5
+      ],
+      "test_mentions": [
+        103,
+        23
+      ],
+      "test_caption": [
+        68.00337695230054,
+        90.95714999593716
+      ],
+      "natural_pairs": 500,
+      "natural_C_Repeated": [
+        68.952,
+        46.5264
+      ]
+    },
+    "Qwen/POPE": {
+      "validation_mentions": [
+        25,
+        1
+      ],
+      "test_mentions": [
+        128,
+        2
+      ],
+      "test_caption": [
+        76.171875,
+        99.5697529070486
+      ],
+      "natural_pairs": 444,
+      "natural_C_Repeated": [
+        55.64999589389833,
+        31.403465549807013
+      ],
+      "primary": {
+        "InsLen": [
+          68.62079999999999,
+          45.09439999999999
+        ],
+        "LSS": [
+          48.904,
+          43.5744
+        ],
+        "delta_G_ci95": [
+          -22.353840000000005,
+          -14.153319999999999
+        ]
+      },
+      "paraphrase": {
+        "InsLen": [
+          65.4512,
+          56.13440000000001
+        ],
+        "LSS": [
+          49.0,
+          45.0512
+        ],
+        "delta_G_ci95": [
+          -9.716879999999996,
+          -1.409200000000002
+        ]
+      }
+    },
+    "Qwen/MSCOCO": {
+      "validation_mentions": [
+        31,
+        1
+      ],
+      "test_mentions": [
+        152,
+        6
+      ],
+      "test_caption": [
+        73.79385964912281,
+        98.24966158391481
+      ],
+      "natural_pairs": 470,
+      "natural_C_Repeated": [
+        70.9062494321176,
+        34.2710207345218
+      ],
+      "primary": {
+        "InsLen": [
+          80.976,
+          68.1888
+        ],
+        "LSS": [
+          39.4912,
+          35.3536
+        ],
+        "delta_G_ci95": [
+          -12.465880000000004,
+          -4.971119999999998
+        ]
+      },
+      "paraphrase": {
+        "InsLen": [
+          77.984,
+          70.464
+        ],
+        "LSS": [
+          38.816,
+          36.5888
+        ],
+        "delta_G_ci95": [
+          -8.778120000000007,
+          -1.8604800000000028
+        ]
+      }
+    },
+    "Qwen/Objects365": {
+      "validation_mentions": [
+        15,
+        3
+      ],
+      "test_mentions": [
+        89,
+        15
+      ],
+      "test_caption": [
+        70.48689138576779,
+        93.99104122640524
+      ],
+      "natural_pairs": 478,
+      "natural_C_Repeated": [
+        59.21283309957924,
+        41.31837307152875
+      ]
+    },
+    "OneVision/POPE": {
+      "validation_mentions": [
+        39,
+        0
+      ],
+      "test_mentions": [
+        170,
+        3
+      ],
+      "test_caption": [
+        60.98039215686275,
+        99.06838177101793
+      ],
+      "natural_pairs": 495,
+      "natural_C_Repeated": [
+        89.05867371926732,
+        81.51794168544096
+      ],
+      "primary": {
+        "InsLen": [
+          88.5696,
+          84.0304
+        ],
+        "LSS": [
+          89.6528,
+          89.2768
+        ],
+        "delta_G_ci95": [
+          -6.641760000000003,
+          -1.5310800000000002
+        ]
+      },
+      "paraphrase": {
+        "InsLen": [
+          89.8992,
+          82.6128
+        ],
+        "LSS": [
+          90.6592,
+          89.76000000000002
+        ],
+        "delta_G_ci95": [
+          -9.420839999999995,
+          -3.394520000000013
+        ]
+      }
+    },
+    "OneVision/MSCOCO": {
+      "validation_mentions": [
+        43,
+        2
+      ],
+      "test_mentions": [
+        193,
+        4
+      ],
+      "test_caption": [
+        92.48704663212435,
+        99.83321809651889
+      ],
+      "natural_pairs": 499,
+      "natural_C_Repeated": [
+        89.67389558232931,
+        78.85301204819277
+      ],
+      "primary": {
+        "InsLen": [
+          90.74719999999999,
+          91.1424
+        ],
+        "LSS": [
+          89.68320000000001,
+          90.5152
+        ],
+        "delta_G_ci95": [
+          -2.536080000000005,
+          1.6368400000000043
+        ]
+      },
+      "paraphrase": {
+        "InsLen": [
+          90.84,
+          88.7696
+        ],
+        "LSS": [
+          91.168,
+          90.84159999999999
+        ],
+        "delta_G_ci95": [
+          -4.386000000000001,
+          0.7697600000000027
+        ]
+      }
+    },
+    "OneVision/Objects365": {
+      "validation_mentions": [
+        27,
+        1
+      ],
+      "test_mentions": [
+        110,
+        11
+      ],
+      "test_caption": [
+        57.68595041322313,
+        93.80307475895864
+      ],
+      "natural_pairs": 496,
+      "natural_C_Repeated": [
+        72.6066597294485,
+        72.5042273673257
+      ]
+    }
+  },
+  "discovery": {
+    "fixed": {
+      "cells": {
+        "LLaVA/POPE": {
+          "pairs": 372,
+          "C": 63.5506995028327,
+          "Repeated": 56.93143716036536,
+          "change_ci95": [
+            -11.753381893860562,
+            -1.4451815238755983
+          ],
+          "peak_before_second": 336,
+          "Repeated_from_C": 62.18059891316915,
+          "C_from_Repeated": 57.58758237946583
+        },
+        "LLaVA/MSCOCO": {
+          "pairs": 2000,
+          "C": 74.4838,
+          "Repeated": 46.168,
+          "change_ci95": [
+            -30.512455000000003,
+            -26.2056925
+          ],
+          "peak_before_second": 1813,
+          "Repeated_from_C": 75.4312,
+          "C_from_Repeated": 44.5603
+        },
+        "LLaVA/Objects365": {
+          "pairs": 2000,
+          "C": 70.72619999999999,
+          "Repeated": 50.2219,
+          "change_ci95": [
+            -22.787105,
+            -18.132794999999998
+          ],
+          "peak_before_second": 1784,
+          "Repeated_from_C": 71.8212,
+          "C_from_Repeated": 48.9638
+        },
+        "Qwen/POPE": {
+          "pairs": 372,
+          "C": 64.99017227425136,
+          "Repeated": 44.32015261879986,
+          "change_ci95": [
+            -27.202566770724943,
+            -14.125549196438897
+          ],
+          "peak_before_second": 335,
+          "Repeated_from_C": 64.96993872123944,
+          "C_from_Repeated": 44.233437391605975
+        },
+        "Qwen/MSCOCO": {
+          "pairs": 2000,
+          "C": 83.3856,
+          "Repeated": 41.608900000000006,
+          "change_ci95": [
+            -44.1978125,
+            -39.47455
+          ],
+          "peak_before_second": 1768,
+          "Repeated_from_C": 83.4117,
+          "C_from_Repeated": 41.3962
+        },
+        "Qwen/Objects365": {
+          "pairs": 2000,
+          "C": 66.5711,
+          "Repeated": 43.8496,
+          "change_ci95": [
+            -25.059492499999987,
+            -20.428745000000003
+          ],
+          "peak_before_second": 1760,
+          "Repeated_from_C": 66.60090000000001,
+          "C_from_Repeated": 43.8031
+        },
+        "OneVision/POPE": {
+          "pairs": 372,
+          "C": 89.86877095617992,
+          "Repeated": 84.7352295063013,
+          "change_ci95": [
+            -8.45191640652098,
+            -1.8931379350213886
+          ],
+          "peak_before_second": 360,
+          "Repeated_from_C": 89.1519250780437,
+          "C_from_Repeated": 86.4117238987166
+        },
+        "OneVision/MSCOCO": {
+          "pairs": 2000,
+          "C": 90.59989999999999,
+          "Repeated": 80.02709999999999,
+          "change_ci95": [
+            -12.137802500000006,
+            -9.05538
+          ],
+          "peak_before_second": 1895,
+          "Repeated_from_C": 90.009,
+          "C_from_Repeated": 81.68359999999998
+        },
+        "OneVision/Objects365": {
+          "pairs": 2000,
+          "C": 72.0956,
+          "Repeated": 69.91989999999998,
+          "change_ci95": [
+            -3.9286075000000027,
+            -0.42768000000000506
+          ],
+          "peak_before_second": 1943,
+          "Repeated_from_C": 71.90759999999999,
+          "C_from_Repeated": 70.1368
+        }
+      },
+      "changes": {
+        "C→Where": {
+          "InsLen": -3.621325670918926,
+          "GLSIM": -0.9572645045670032,
+          "SVAR": 1.98220896635449,
+          "LSS": -0.917553840521058
+        },
+        "C→Find": {
+          "InsLen": -12.57789191749849,
+          "GLSIM": -2.676446004676195,
+          "SVAR": 0.6312309579784462,
+          "LSS": 0.8835682776428924
+        },
+        "C→Repeated": {
+          "InsLen": -17.609958160866384,
+          "GLSIM": -0.6762192796855149,
+          "SVAR": 2.571124447913057,
+          "LSS": -0.07633360761037977
+        },
+        "Where→Please": {
+          "InsLen": -15.410684797857174,
+          "GLSIM": -2.575900452203852,
+          "SVAR": -1.443783348749369,
+          "LSS": 1.7797110179725324
+        }
+      },
+      "change_ci95": [
+        -18.981217472347478,
+        -16.321613752906572
+      ]
+    },
+    "natural": {
+      "cells": {
+        "LLaVA/POPE": {
+          "pairs": 372,
+          "C": 64.7040120245115,
+          "Repeated": 54.18256445831888,
+          "change_ci95": [
+            -16.224780321424443,
+            -4.743033876748759
+          ]
+        },
+        "LLaVA/MSCOCO": {
+          "pairs": 2000,
+          "C": 76.68950000000001,
+          "Repeated": 42.05235,
+          "change_ci95": [
+            -36.96603625000001,
+            -32.357800000000005
+          ]
+        },
+        "LLaVA/Objects365": {
+          "pairs": 2000,
+          "C": 71.96889999999999,
+          "Repeated": 48.7178,
+          "change_ci95": [
+            -25.675625000000004,
+            -20.813734999999994
+          ]
+        },
+        "Qwen/POPE": {
+          "pairs": 342,
+          "C": 58.826164874551964,
+          "Repeated": 33.65729252826027,
+          "change_ci95": [
+            -31.95701019410697,
+            -18.343668910285988
+          ]
+        },
+        "Qwen/MSCOCO": {
+          "pairs": 1876,
+          "C": 72.98694779116465,
+          "Repeated": 36.234255202628695,
+          "change_ci95": [
+            -39.5453823828612,
+            -34.00248393681277
+          ]
+        },
+        "Qwen/Objects365": {
+          "pairs": 1916,
+          "C": 57.85155704510543,
+          "Repeated": 39.01275136154168,
+          "change_ci95": [
+            -21.51332555987735,
+            -16.08727702109293
+          ]
+        },
+        "OneVision/POPE": {
+          "pairs": 368,
+          "C": 89.41072219760746,
+          "Repeated": 81.66002067641412,
+          "change_ci95": [
+            -11.507661707740588,
+            -4.022905526210657
+          ]
+        },
+        "OneVision/MSCOCO": {
+          "pairs": 1986,
+          "C": 90.6029010728676,
+          "Repeated": 77.77666221455526,
+          "change_ci95": [
+            -14.58974913913313,
+            -11.201272892816162
+          ]
+        },
+        "OneVision/Objects365": {
+          "pairs": 1977,
+          "C": 74.0863056373141,
+          "Repeated": 68.52994273035782,
+          "change_ci95": [
+            -7.370290712148308,
+            -3.778915480665026
+          ]
+        }
+      },
+      "changes": {
+        "C→Where": {
+          "InsLen": -1.6672498111389982,
+          "GLSIM": -6.837445154940141,
+          "SVAR": 1.2960994132792902,
+          "LSS": 2.51644353473411
+        },
+        "C→Find": {
+          "InsLen": -12.95220035551927,
+          "GLSIM": -6.05349219615918,
+          "SVAR": -8.562882212307583,
+          "LSS": 4.114534395684585
+        },
+        "C→Repeated": {
+          "InsLen": -19.478152385671773,
+          "GLSIM": -4.492135312554026,
+          "SVAR": -7.321378138206319,
+          "LSS": 1.2711611320715253
+        }
+      },
+      "change_ci95": [
+        -21.01399891274967,
+        -18.001567656708332
+      ]
+    },
+    "swap_ci95": {
+      "Repeated_from_C": {
+        "gain": [
+          16.19177062373942,
+          18.904152617161902
+        ],
+        "vs_donor": [
+          -0.1968150702072177,
+          0.020185041880246567
+        ]
+      },
+      "C_from_Repeated": {
+        "gain": [
+          -18.910560190869848,
+          -16.185234560707087
+        ],
+        "vs_donor": [
+          -0.02175331361364498,
+          0.24498668417029518
+        ]
+      }
+    }
+  }
+}

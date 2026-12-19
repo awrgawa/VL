@@ -1,14 +1,4 @@
-"""Adapt the reviewed local LLaVA-OneVision-1.5-8B-Instruct checkpoint.
-
-The wrapper checks the checkpoint architecture and decoder depth, prepares the
-model's image-first chat input, and identifies the image-token span. It caps the
-visual input at 1,280 tokens because replay needs eager attention. The caller
-controls which physical GPU the model's first visible CUDA device maps to.
-
-The original caption evaluator uses ``generate`` and its legacy state layout.
-Caption-bank, POPE, and false-premise runs use the same input construction
-with the shared generation and causal replay code.
-"""
+"""Prepare OneVision-1.5 inputs and locate the image tokens."""
 
 import json
 from pathlib import Path
@@ -47,17 +37,26 @@ class OneVision(BaseLVLM):
         if explicit_path is None:
             raise ValueError("Pass --model-path to load the reviewed local OneVision model code")
 
-        self.model = AutoModelForCausalLM.from_pretrained(
-            path, dtype=torch.bfloat16, use_safetensors=True,
-            attn_implementation="eager", local_files_only=True, trust_remote_code=True,
-        ).to(0).eval()
+        self.model = (
+            AutoModelForCausalLM.from_pretrained(
+                path,
+                dtype=torch.bfloat16,
+                use_safetensors=True,
+                attn_implementation="eager",
+                local_files_only=True,
+                trust_remote_code=True,
+            )
+            .to(0)
+            .eval()
+        )
         self.processor = AutoProcessor.from_pretrained(path, local_files_only=True)
         self.image_token_id = self.model.config.image_token_id
         # Eager attention across the original 3,240,000 pixel budget can exceed 48 GB.
         image_processor = self.processor.image_processor
         visual_patch_size = image_processor.patch_size * image_processor.merge_size
         self.max_image_pixels = min(
-            image_processor.size["longest_edge"], self.max_visual_tokens * visual_patch_size**2,
+            image_processor.size["longest_edge"],
+            self.max_visual_tokens * visual_patch_size**2,
         )
         image_processor.size["longest_edge"] = self.max_image_pixels
         image_processor.max_pixels = self.max_image_pixels
@@ -66,11 +65,15 @@ class OneVision(BaseLVLM):
         if isinstance(image, (str, Path)):
             with Image.open(image) as image_file:
                 image = image_file.convert("RGB")
-        conversation = [{
-            "role": "user",
-            "content": [{"type": "image"}, {"type": "text", "text": question}],
-        }]
-        prompt = self.processor.apply_chat_template(conversation, tokenize=False, add_generation_prompt=True)
+        conversation = [
+            {
+                "role": "user",
+                "content": [{"type": "image"}, {"type": "text", "text": question}],
+            }
+        ]
+        prompt = self.processor.apply_chat_template(
+            conversation, tokenize=False, add_generation_prompt=True
+        )
         inputs = self.processor(images=[image], text=[prompt], return_tensors="pt")
         return inputs.to(self.model.device, dtype=self.model.dtype)
 
@@ -86,19 +89,27 @@ class OneVision(BaseLVLM):
         input_ids = inputs["input_ids"][0]
         image_start, image_end = self._image_token_span(input_ids)
         output = self.model.generate(
-            **inputs, max_new_tokens=args.max_tokens, do_sample=False,
-            return_dict_in_generate=True, output_hidden_states=True, output_attentions=True,
+            **inputs,
+            max_new_tokens=args.max_tokens,
+            do_sample=False,
+            return_dict_in_generate=True,
+            output_hidden_states=True,
+            output_attentions=True,
         )
         output_ids = output.sequences[0]
         answer_start = input_ids.shape[0]
-        answer = self.processor.tokenizer.decode(output_ids[answer_start:], skip_special_tokens=True).strip()
+        answer = self.processor.tokenizer.decode(
+            output_ids[answer_start:], skip_special_tokens=True
+        ).strip()
         hidden_steps = output.hidden_states
         # The legacy caption evaluator uses step j-1 to score answer token j.
         # Put the prefill last so its -1 index correctly resolves token zero.
-        answer_states = torch.stack([
-            torch.stack([layer[0, -1] for layer in step])
-            for step in (*hidden_steps[1:], hidden_steps[0])
-        ])
+        answer_states = torch.stack(
+            [
+                torch.stack([layer[0, -1] for layer in step])
+                for step in (*hidden_steps[1:], hidden_steps[0])
+            ]
+        )
         attention_steps = output.attentions
         answer_attentions = [
             torch.cat([layer[:, :, -1:, :] for layer in step])
@@ -106,7 +117,7 @@ class OneVision(BaseLVLM):
         ]
         return {
             "instruction_tokens": [
-                self.processor.tokenizer.decode([token]) for token in input_ids[image_end + 1:]
+                self.processor.tokenizer.decode([token]) for token in input_ids[image_end + 1 :]
             ],
             "hidden_states": hidden_steps,
             "output_ids": output_ids,

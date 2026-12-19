@@ -1,10 +1,4 @@
-"""Extract decoder features for response IDs supplied by the evaluation runner.
-
-Caption, POPE, and natural-prompt runs replay generated IDs for scoring.
-Teacher-forcing runs supply identical response IDs across prompts. Both
-paths return prompt states, predictor and emitted states, and the image
-attention mass needed for SVAR.
-"""
+"""Recover token states and attention from an existing response."""
 
 import sys
 from bisect import bisect_left, bisect_right
@@ -68,7 +62,7 @@ def _retain_image_attention(wrapper, spans):
             if weights is None or weights.ndim != 4:
                 raise RuntimeError("Eager replay did not produce decoder self-attention probabilities")
             mass = tuple(
-                weights[i, :, query:, image_start:image_end + 1].sum(dim=(0, 2), dtype=torch.float32)
+                weights[i, :, query:, image_start : image_end + 1].sum(dim=(0, 2), dtype=torch.float32)
                 for i, (query, image_start, image_end) in enumerate(spans)
             )
             return (result[0], mass, *result[2:])
@@ -111,13 +105,20 @@ def _replay(wrapper, inputs, ids, question):
             replay_inputs[key] = F.pad(replay_inputs[key], (0, len(ids)), value=fill)
 
     first_query = prompt_length - 1
-    with attention_backend(wrapper, "eager"), _retain_image_attention(
-        wrapper, [(first_query, image_start, image_end)],
+    with (
+        attention_backend(wrapper, "eager"),
+        _retain_image_attention(
+            wrapper,
+            [(first_query, image_start, image_end)],
+        ),
     ):
         # The inner model computes the same multimodal states without full-sequence LM logits.
         output = wrapper.model.model(
-            **replay_inputs, use_cache=False, output_hidden_states=True,
-            output_attentions=True, return_dict=True,
+            **replay_inputs,
+            use_cache=False,
+            output_hidden_states=True,
+            output_attentions=True,
+            return_dict=True,
         )
     hidden = torch.stack([layer[0, first_query:] for layer in output.hidden_states], dim=1)
     attention = torch.stack([layer[0] for layer in output.attentions], dim=1)
@@ -125,11 +126,13 @@ def _replay(wrapper, inputs, ids, question):
         raise RuntimeError("Replay states do not align with the generated token positions")
 
     answer = wrapper.processor.tokenizer.decode(
-        ids, skip_special_tokens=True, clean_up_tokenization_spaces=False,
+        ids,
+        skip_special_tokens=True,
+        clean_up_tokenization_spaces=False,
     )
-    instruction_text = _instruction_text_slice(wrapper.processor.tokenizer,
-                                               prompt_ids[0, image_end + 1:].tolist(),
-                                               image_end + 1, question)
+    instruction_text = _instruction_text_slice(
+        wrapper.processor.tokenizer, prompt_ids[0, image_end + 1 :].tolist(), image_end + 1, question
+    )
     # The last prompt state predicts response token 0. Every later state belongs
     # one step later in emitted-token indexing, including the final generated token.
     return Generation(
@@ -180,7 +183,12 @@ def replay_images(wrapper, images, questions, responses):
     """
     from reuse_vision import deduplicate_vision
 
-    if not images or len(images) != len(questions) or len(images) != len(responses) or any(not ids for ids in responses):
+    if (
+        not images
+        or len(images) != len(questions)
+        or len(images) != len(responses)
+        or any(not ids for ids in responses)
+    ):
         raise ValueError("Supply one prompt and one nonempty response for each image")
     if len(images) == 1:
         return [replay_image(wrapper, images[0], questions[0], responses[0])]
@@ -209,24 +217,41 @@ def replay_images(wrapper, images, questions, responses):
         if key == "position_ids":
             continue
         if key == "input_ids":
-            tensors = [torch.cat((tensor, tensor.new_tensor(ids).view(1, -1)), dim=1)
-                       for tensor, ids in zip(tensors, responses)]
+            tensors = [
+                torch.cat((tensor, tensor.new_tensor(ids).view(1, -1)), dim=1)
+                for tensor, ids in zip(tensors, responses)
+            ]
             tensors = [F.pad(tensor, (size, 0), value=pad_id) for tensor, size in zip(tensors, pads)]
         if key in {"attention_mask", "token_type_ids", "mm_token_type_ids"}:
             fill = 1 if key == "attention_mask" else 0
-            tensors = [F.pad(F.pad(tensor, (0, len(ids)), value=fill), (size, 0))
-                       for tensor, ids, size in zip(tensors, responses, pads)]
+            tensors = [
+                F.pad(F.pad(tensor, (0, len(ids)), value=fill), (size, 0))
+                for tensor, ids, size in zip(tensors, responses, pads)
+            ]
         inputs[key] = torch.cat(tensors)
     if "attention_mask" not in inputs:
-        inputs["attention_mask"] = torch.arange(width, device=inputs["input_ids"].device)[None, :] >= torch.as_tensor(
-            pads, device=inputs["input_ids"].device,
-        )[:, None]
+        inputs["attention_mask"] = (
+            torch.arange(width, device=inputs["input_ids"].device)[None, :]
+            >= torch.as_tensor(
+                pads,
+                device=inputs["input_ids"].device,
+            )[:, None]
+        )
     if wrapper.model.config.model_type == "llava":
         inputs["position_ids"] = inputs["attention_mask"].long().cumsum(-1).sub(1).clamp_min(0)
 
-    with deduplicate_vision(wrapper, images), attention_backend(wrapper, "eager"), _retain_image_attention(wrapper, spans):
-        output = wrapper.model.model(**inputs, use_cache=False, output_hidden_states=True,
-                                     output_attentions=True, return_dict=True)
+    with (
+        deduplicate_vision(wrapper, images),
+        attention_backend(wrapper, "eager"),
+        _retain_image_attention(wrapper, spans),
+    ):
+        output = wrapper.model.model(
+            **inputs,
+            use_cache=False,
+            output_hidden_states=True,
+            output_attentions=True,
+            return_dict=True,
+        )
     result = []
     for i, (question, ids, start_idx, span, image_span) in enumerate(
         zip(questions, responses, pads, spans, image_spans),
@@ -237,30 +262,22 @@ def replay_images(wrapper, images, questions, responses):
         attention = torch.stack([layer[i] for layer in output.attentions], dim=1)
         if hidden.shape[0] != len(ids) + 1 or attention.shape[0] != len(ids) + 1:
             raise RuntimeError("Replay states do not align with the batched token positions")
-        literal = examples[i]["input_ids"][0, image_end + 1:].tolist()
-        result.append(Generation(
-            answer=tokenizer.decode(ids, skip_special_tokens=True, clean_up_tokenization_spaces=False),
-            ids=ids, image_start=image_start, image_end=image_end,
-            prompt=tuple(layer[i, start_idx:query + 1] for layer in output.hidden_states),
-            predictive_hidden=hidden[:-1], predictive_attention=attention[:-1], replay_last=None,
-            final_state=(hidden[-1], attention[-1]),
-            instruction_text=_instruction_text_slice(tokenizer, literal, image_end + 1, question),
-            prompt_ids=examples[i]["input_ids"][0].tolist(),
-        ))
-    return result
-
-
-@torch.inference_mode()
-def generate_image(wrapper, image, question, *, max_tokens, decoding, temperature=0.1):
-    """Generate a response with SDPA and score its states in one eager pass."""
-    inputs = wrapper._build_inputs(image, question)
-    kwargs = {"do_sample": decoding == "sample", "num_beams": 1}
-    if decoding == "sample":
-        kwargs["temperature"] = temperature
-    with attention_backend(wrapper, "sdpa"):
-        sequence = wrapper.model.generate(
-            **inputs, **kwargs, max_new_tokens=max_tokens, return_dict_in_generate=False,
-            output_attentions=False, output_hidden_states=False,
+        literal = examples[i]["input_ids"][0, image_end + 1 :].tolist()
+        result.append(
+            Generation(
+                answer=tokenizer.decode(
+                    ids, skip_special_tokens=True, clean_up_tokenization_spaces=False
+                ),
+                ids=ids,
+                image_start=image_start,
+                image_end=image_end,
+                prompt=tuple(layer[i, start_idx : query + 1] for layer in output.hidden_states),
+                predictive_hidden=hidden[:-1],
+                predictive_attention=attention[:-1],
+                replay_last=None,
+                final_state=(hidden[-1], attention[-1]),
+                instruction_text=_instruction_text_slice(tokenizer, literal, image_end + 1, question),
+                prompt_ids=examples[i]["input_ids"][0].tolist(),
+            )
         )
-    ids = sequence[0, inputs["input_ids"].shape[1]:].tolist()
-    return _replay(wrapper, inputs, ids, question)
+    return result

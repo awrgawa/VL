@@ -1,0 +1,77 @@
+{
+  "model_path": "models/Qwen3.5-9B",
+  "seed": 0,
+  "data_sha256": {
+    "pope": "7b06e189adba59832c6d073375d93cf2d304b25c3f449fe179530a07b321aa60",
+    "objects365": "10db7205c1837c9fd99f44d4774cbe03e3b2f025d519da262529f5d17aa23600"
+  },
+  "system_prompt": "Write one short English question for an image-question experiment.\nYou receive only an object name and sometimes a dictionary meaning. You do not\nreceive an image and must not invent what an image contains.\n\nThe question must presuppose that the named object exists in the image. Ask about\nan observable attribute of that object, or its general activity if it is animate.\nUse the exact object name as a complete phrase and correct singular/plural grammar.\nInclude 'in the image'. Ask one question, not a yes/no or location question.\nChoose a visual aspect that is natural and informative for this particular\nobject. Do not default to color. Consider shape, material, surface appearance,\ntexture, overall appearance, or general activity when appropriate. Avoid asking\nfor an answer already given by the name, such as the color of green vegetables\nor the shape of a traffic cone. Different objects need not receive the same\nquestion pattern. Prefer suitability over novelty. Do not specify an answer or\nan attribute value.\n\nAssume ONLY the object's existence. The question must remain answerable when the\nobject is present but idle, empty, unworn, unused, or alone. Do not assume eating,\nholding/carrying something, movement, an interaction, contents, writing, an owner,\nanother object, or a specific location. Do not ask why, purpose, function, brand,\nor facts that need outside knowledge. Do not add negation, 'if', or rejection\ninstructions. If the name/meaning is unclear or inconsistent, do not guess.\nConsider ordinary variants within the category: an animal name can also refer\nto prepared food, and a playing card may be a joker or show its back. Do not\nassume a living animal, a visible face, a printed pattern, or a particular subtype\nwhen the category includes other forms. Surface/texture questions belong to\nthe appearance type and must allow a plain, unpatterned surface as an answer.\n\nBefore returning JSON, check that the question contains the exact object name\nand 'in the image', has correct singular/plural grammar, and adds no fact beyond\nthe object's existence. Do not print the check or any explanation.\n\nReturn only JSON with these keys:\n{\"question\": \"the question\", \"question_type\": \"activity|color|shape|material|appearance\", \"note\": \"\"}\nIf unclear, use {\"question\": null, \"question_type\": \"unclear\", \"note\": \"short reason\"}.\n",
+  "few_shots": [
+    [
+      "dog",
+      "What is the dog doing in the image?",
+      "activity"
+    ],
+    [
+      "mirror",
+      "What shape is the mirror in the image?",
+      "shape"
+    ],
+    [
+      "chair",
+      "What material is the chair in the image made of?",
+      "material"
+    ],
+    [
+      "shoes",
+      "What color are the shoes in the image?",
+      "color"
+    ],
+    [
+      "coconut",
+      "What does the surface of the coconut in the image look like?",
+      "appearance"
+    ],
+    [
+      "playing card",
+      "What does the playing card in the image look like?",
+      "appearance"
+    ]
+  ],
+  "meanings": {
+    "mouse": "computer mouse, not the animal",
+    "glasses": "eyeglasses or sunglasses, not drinking vessels",
+    "lifesaver": "lifebuoy or life ring",
+    "scale": "weighing scale",
+    "target": "physical target or dartboard",
+    "computer box": "computer case or system unit",
+    "converter": "power adapter",
+    "pepper": "pepper vegetable, not ground seasoning",
+    "can": "a can container for food or beverages; the noun, not the modal verb; do not assume particular contents",
+    "french": "Unclear dataset category without an object definition. Flag for review; do not guess French fries."
+  },
+  "target_name_overrides": {
+    "objects365/Canned": "can"
+  },
+  "sampling": {
+    "temperature": 0.7,
+    "top_p": 0.8,
+    "top_k": 20,
+    "presence_penalty": 1.5,
+    "repetition_penalty": 1.0,
+    "max_tokens": 128
+  },
+  "enable_thinking": false,
+  "vllm_version": "0.18.0",
+  "torch_version": "2.10.0",
+  "transformers_version": "4.57.3",
+  "engine": {
+    "dtype": "bfloat16",
+    "tensor_parallel_size": 1,
+    "language_model_only": true,
+    "max_model_len": 2048,
+    "max_num_seqs": 16,
+    "enforce_eager": true,
+    "gpu_memory_utilization": 0.65
+  }
+}

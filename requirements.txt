@@ -1,6 +1,6 @@
 # Environment: conda create -n VL python=3.11 pip
 # Install: conda run -n VL python -m pip install -r requirements.txt
-# Based on external/InsLen/requirements.txt; project-specific changes noted below.
+# Full inference environment. CPU replay uses analysis/requirements.txt.
 
 # Core ML framework: retain upstream PyTorch 2.8.0 with the CUDA 12.6 build.
 --extra-index-url https://download.pytorch.org/whl/cu126
@@ -22,9 +22,8 @@ scikit-learn==1.6.1
 scipy==1.13.1
 pandas==2.3.3
 
-# Vision / data: pycocotools added for COCO image/object annotation queries.
+# Vision and image loading
 pillow==11.3.0
-pycocotools==2.0.10
 
 # NLP utilities. NLTK tokenization data must also be installed once per env:
 # python -c "import nltk, sys; nltk.download('punkt_tab', download_dir=sys.prefix + '/nltk_data', raise_on_error=True)"

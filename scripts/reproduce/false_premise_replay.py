@@ -1,10 +1,4 @@
-"""Reuse the causal decoder prefix across fixed-response prompt conditions.
-
-The teacher-forcing runner supplies the response IDs and reads the same
-Generation fields as a full replay. The reusable prefix ends at the final
-image placeholder. Prompt tokens after that boundary and response tokens
-run anew for each condition.
-"""
+"""Reuse the image prefix when scoring several questions about one image."""
 
 from copy import copy
 from dataclasses import dataclass, field
@@ -15,7 +9,10 @@ import torch.nn.functional as F
 from transformers.cache_utils import DynamicCache, DynamicLayer
 
 from replay_generation import (
-    _instruction_text_slice, _replay, _retain_image_attention, attention_backend,
+    _instruction_text_slice,
+    _replay,
+    _retain_image_attention,
+    attention_backend,
 )
 from sweep_common import Generation
 
@@ -42,8 +39,11 @@ def _tensors_equal(first, second):
     checks = []
     for key, previous in first.items():
         current = second[key]
-        if (previous.shape != current.shape or previous.dtype != current.dtype
-                or previous.device != current.device):
+        if (
+            previous.shape != current.shape
+            or previous.dtype != current.dtype
+            or previous.device != current.device
+        ):
             return False
         checks.append((previous == current).all())
     return bool(torch.stack(checks).all())
@@ -85,10 +85,14 @@ class ImagePrefixReplay:
         prompt_ids = inputs["input_ids"]
         if not ids:
             raise ValueError("Prefix replay requires at least one response token")
-        if (not isinstance(image, (str, PathLike)) or wrapper.model.training
-                or wrapper.model.config.model_type not in _SUPPORTED_MODELS
-                or prompt_ids.shape[0] != 1 or "pixel_values" not in inputs
-                or any(not torch.is_tensor(value) for value in inputs.values())):
+        if (
+            not isinstance(image, (str, PathLike))
+            or wrapper.model.training
+            or wrapper.model.config.model_type not in _SUPPORTED_MODELS
+            or prompt_ids.shape[0] != 1
+            or "pixel_values" not in inputs
+            or any(not torch.is_tensor(value) for value in inputs.values())
+        ):
             return self._fallback(inputs, ids, question)
 
         image_start, image_end = wrapper._image_token_span(prompt_ids[0])
@@ -101,23 +105,37 @@ class ImagePrefixReplay:
 
         path = fspath(image)
         # Include any text before the image in the equality check.
-        prefix_inputs = {key: value[:, :prefix_size] if key in _TEXT_FIELDS else value
-                         for key, value in inputs.items() if key != "position_ids"}
+        prefix_inputs = {
+            key: value[:, :prefix_size] if key in _TEXT_FIELDS else value
+            for key, value in inputs.items()
+            if key != "position_ids"
+        }
         with attention_backend(wrapper, "eager"):
             prefix = self.prefix
             if prefix is None or prefix.path != path or not _tensors_equal(prefix.inputs, prefix_inputs):
                 self.prefix = None
                 output = inner(
-                    **prefix_inputs, use_cache=True, output_hidden_states=True,
-                    output_attentions=False, return_dict=True,
+                    **prefix_inputs,
+                    use_cache=True,
+                    output_hidden_states=True,
+                    output_attentions=False,
+                    return_dict=True,
                 )
                 cache = output.past_key_values
-                if (type(cache) is not DynamicCache or cache.offloading
-                        or cache.get_seq_length() != prefix_size
-                        or not all(type(layer) is DynamicLayer for layer in cache.layers)):
+                if (
+                    type(cache) is not DynamicCache
+                    or cache.offloading
+                    or cache.get_seq_length() != prefix_size
+                    or not all(type(layer) is DynamicLayer for layer in cache.layers)
+                ):
                     return self._fallback(inputs, ids, question)
-                prefix = _ImagePrefix(path, {key: value.clone() for key, value in prefix_inputs.items()},
-                                      output.hidden_states, cache, getattr(output, "rope_deltas", None))
+                prefix = _ImagePrefix(
+                    path,
+                    {key: value.clone() for key, value in prefix_inputs.items()},
+                    output.hidden_states,
+                    cache,
+                    getattr(output, "rope_deltas", None),
+                )
                 self.prefix = prefix
                 self.prefix_runs += 1
             else:
@@ -142,8 +160,13 @@ class ImagePrefixReplay:
                     inner.rope_deltas = prefix.rope_deltas
                 with _retain_image_attention(wrapper, [(first_query, image_start, image_end)]):
                     output = inner(
-                        **suffix_inputs, past_key_values=_fork(prefix.cache), cache_position=positions,
-                        use_cache=True, output_hidden_states=True, output_attentions=True, return_dict=True,
+                        **suffix_inputs,
+                        past_key_values=_fork(prefix.cache),
+                        cache_position=positions,
+                        use_cache=True,
+                        output_hidden_states=True,
+                        output_attentions=True,
+                        return_dict=True,
                     )
             finally:
                 if has_deltas:
@@ -160,11 +183,19 @@ class ImagePrefixReplay:
         tokenizer = wrapper.processor.tokenizer
         return Generation(
             answer=tokenizer.decode(ids, skip_special_tokens=True, clean_up_tokenization_spaces=False),
-            ids=ids, image_start=image_start, image_end=image_end, prompt=prompt,
-            predictive_hidden=hidden[:-1], predictive_attention=attention[:-1], replay_last=None,
+            ids=ids,
+            image_start=image_start,
+            image_end=image_end,
+            prompt=prompt,
+            predictive_hidden=hidden[:-1],
+            predictive_attention=attention[:-1],
+            replay_last=None,
             final_state=(hidden[-1], attention[-1]),
             instruction_text=_instruction_text_slice(
-                tokenizer, prompt_ids[0, prefix_size:].tolist(), prefix_size, question,
+                tokenizer,
+                prompt_ids[0, prefix_size:].tolist(),
+                prefix_size,
+                question,
             ),
             prompt_ids=prompt_ids[0].tolist(),
             image_lens_cache=prefix.lens_cache,

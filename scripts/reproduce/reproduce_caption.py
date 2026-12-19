@@ -1,15 +1,4 @@
-"""Reproduce MSCOCO and Objects365 captioning results from a frozen token bank.
-
-Run this CLI with the manifest from caption_bank.py. LLaVA uses archived
-answer IDs. The other backbones generate and cache answers to the manifest
-prompt. Causal replay supplies the predictor and emitted states for CHAIR
-object mentions, so a detector sweep can share the same generated captions.
-
-Validation AUROC selects settings per detector. The held-out split scores
-the selected, baseline, and paper configurations. Outputs include resumable
-per-image scores, the selection record, and image-bootstrap intervals.
-The optional Qwen InsLen follow-up selects using two fixed validation halves.
-"""
+"""Select detectors on validation captions and score held-out object mentions."""
 
 import argparse
 import json
@@ -17,61 +6,102 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-import torch
-
-from caption_bank import archive, read_jsonl, run_bank
-from replay_generation import replay_image
-from reproduction_grid import qwen_inslen_calibration_grid, reproduction_grid
+from report_io import write_report
+from caption_bank import CAPTION_SPLIT, LLAVA_TOKENS, archived_tokens, read_jsonl, run_bank
 from sweep_caption import (
-    DATASETS, DETECTORS, MODELS, PAPER_AUROC, _bootstrap_auroc, _write_json,
-    align_mentions, build_model, default_model_path,
+    DATASETS,
+    DETECTORS,
+    MODELS,
+    PAPER_AUROC,
+    PROJECT_ROOT,
+    _bootstrap_auroc,
+    align_mentions,
+    build_model,
+    default_model_path,
 )
-from sweep_common import score_candidates
 
 
-def get_tokens(args, model, manifest, dataset, split):
+def caption_grid(model, dataset):
+    """Match the validation candidates recorded for each caption run."""
+    from reproduction_grid import reproduction_grid
+
+    candidates = reproduction_grid(model, dataset)
+    # Qwen's first COCO sweep predates the separate paper-equation reference.
+    if model == "QwenVL3" and dataset == "MSCOCO":
+        del candidates["InsLen/paper_equations"]
+    return candidates
+
+
+def get_tokens(args, model, manifest, dataset, split, archived):
     partition = manifest["datasets"][dataset]
     rows = partition[split]
-    if args.lvlm == MODELS[0]:
-        tokens = {row["image_id"]: row for row in read_jsonl(archive(dataset))}
-        return [tokens[row["image_id"]] for row in rows]
+    if archived is not None:
+        return [{**row, "generated_token_ids": archived[str(row["image_id"])]} for row in rows]
     bank_dir = args.bank_dir / args.lvlm
-    bank_manifest = {**manifest, "datasets": {dataset: {**partition,
-        "validation": rows if split == "validation" else [], "test": rows if split == "test" else []}}}
-    bank_args = SimpleNamespace(lvlm=args.lvlm, output=bank_dir, batch_size=args.batch_size,
-                                only_splits=(split,))
+    bank_manifest = {
+        **manifest,
+        "datasets": {
+            dataset: {
+                **partition,
+                "validation": rows if split == "validation" else [],
+                "test": rows if split == "test" else [],
+            }
+        },
+    }
+    bank_args = SimpleNamespace(
+        lvlm=args.lvlm, output=bank_dir, batch_size=args.batch_size, only_splits=(split,)
+    )
     run_bank(bank_args, bank_manifest, model)
     return read_jsonl(bank_dir / f"{dataset}_{split}.jsonl")
 
 
 def score_bank(model, manifest, dataset, evaluator, rows, candidates, destination):
     """Replay each caption once and reuse its aligned mention states across candidates."""
+    from replay_generation import replay_image
+    from sweep_common import score_candidates
+
     partition = manifest["datasets"][dataset]
-    folder = Path(partition["image_dir"])
+    folder = PROJECT_ROOT / partition["image_dir"]
     previous = read_jsonl(destination) if destination.is_file() else []
-    if [row["image_id"] for row in previous] != [row["image_id"] for row in rows[:len(previous)]]:
+    if [row["image_id"] for row in previous] != [row["image_id"] for row in rows[: len(previous)]]:
         raise ValueError(f"Existing scores do not match manifest prefix: {destination}")
     if previous and set(previous[0]["scores"]) != set(candidates):
         raise ValueError(f"Existing candidates differ: {destination}")
     start = time.monotonic()
     with destination.open("a", encoding="utf-8") as handle:
-        for count, row in enumerate(rows[len(previous):], start=len(previous) + 1):
-            generation = replay_image(model, str(folder / row["image"]), manifest["prompt"],
-                                      row["generated_token_ids"])
-            labels, unaligned, alignment_error = align_mentions(
-                dataset, evaluator, row["image_id"], model.processor.tokenizer, generation,
+        for count, row in enumerate(rows[len(previous) :], start=len(previous) + 1):
+            generation = replay_image(
+                model, str(folder / row["image"]), manifest["prompt"], row["generated_token_ids"]
             )
-            scores = score_candidates(model, generation,
-                                      [(m["response_index"], m["token_id"]) for m in labels], candidates)
-            result = dict(image=row["image"], image_id=row["image_id"], caption=generation.answer,
-                          mentions=labels, unaligned=unaligned, alignment_error=alignment_error, scores=scores,
-                          response_tokens=len(generation.ids))
+            labels, unaligned, alignment_error = align_mentions(
+                dataset,
+                evaluator,
+                row["image_id"],
+                model.processor.tokenizer,
+                generation,
+            )
+            scores = score_candidates(
+                model, generation, [(m["response_index"], m["token_id"]) for m in labels], candidates
+            )
+            result = dict(
+                image=row["image"],
+                image_id=row["image_id"],
+                caption=generation.answer,
+                mentions=labels,
+                unaligned=unaligned,
+                alignment_error=alignment_error,
+                scores=scores,
+                response_tokens=len(generation.ids),
+            )
             handle.write(json.dumps(result, allow_nan=False, ensure_ascii=False) + "\n")
             handle.flush()
             del generation
             if count == len(previous) + 1 or count % 16 == 0 or count == len(rows):
-                print(f"{dataset} {destination.stem} replay {count}/{len(rows)} "
-                      f"({time.monotonic() - start:.1f}s)", flush=True)
+                print(
+                    f"{dataset} {destination.stem} replay {count}/{len(rows)} "
+                    f"({time.monotonic() - start:.1f}s)",
+                    flush=True,
+                )
     return read_jsonl(destination)
 
 
@@ -85,18 +115,50 @@ def metrics(rows, candidates, bootstrap_seed=None):
     results = {}
     for name in candidates:
         values = [score for row in rows for score in row["scores"][name]]
-        result = {"auroc": float(roc_auc_score(truths, values)),
-                  "aupr": float(average_precision_score(truths, values))}
+        result = {
+            "auroc": float(roc_auc_score(truths, values)),
+            "aupr": float(average_precision_score(truths, values)),
+        }
         if bootstrap_seed is not None:
             result["auroc_ci95_image_bootstrap"] = _bootstrap_auroc(
-                truths, values, image_indices, len(rows), bootstrap_seed,
+                truths,
+                values,
+                image_indices,
+                len(rows),
+                bootstrap_seed,
             )
         results[name] = result
-    return {"images": len(rows), "truthful_mentions": sum(truths),
-            "hallucinated_mentions": len(truths) - sum(truths),
-            "unaligned_mentions": sum(row["unaligned"] for row in rows),
-            "at_token_limit": sum(row["response_tokens"] == 512 for row in rows),
-            "metrics": results}
+    return {
+        "images": len(rows),
+        "truthful_mentions": sum(truths),
+        "hallucinated_mentions": len(truths) - sum(truths),
+        "unaligned_mentions": sum(row["unaligned"] for row in rows),
+        "at_token_limit": sum(row["response_tokens"] == 512 for row in rows),
+        "metrics": results,
+    }
+
+
+def check_inputs(manifest, dataset, model):
+    """Validate image paths, split identities and optional cached LLaVA captions."""
+    partition = manifest["datasets"][dataset]
+    rows = partition["validation"] + partition["test"]
+    if (
+        not partition["validation"]
+        or not partition["test"]
+        or len({row["image_id"] for row in rows}) != len(rows)
+        or len({row["image"] for row in rows}) != len(rows)
+    ):
+        raise ValueError(f"Empty or overlapping {dataset} caption split")
+    archived = archived_tokens(manifest, dataset) if model == MODELS[0] else None
+    for row in rows:
+        path = PROJECT_ROOT / partition["image_dir"] / row["image"]
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"Missing {path}. Prepare the images with scripts/reproduce/setup_data.py."
+            )
+        if archived is not None and not archived.get(str(row["image_id"])):
+            raise ValueError(f"Missing caption IDs for {dataset}/{row['image_id']}")
+    return archived
 
 
 def main(args=None, model=None):
@@ -104,68 +166,100 @@ def main(args=None, model=None):
         args = parse_args()
     manifest = json.loads(args.manifest.read_text())
     datasets = DATASETS if args.dataset == "both" else (args.dataset,)
+    banks = {d: check_inputs(manifest, d, args.lvlm) for d in datasets}
+    if args.preflight_only:
+        for dataset, bank in banks.items():
+            rows = manifest["datasets"][dataset]
+            print(
+                f"{dataset}: {len(rows['validation'])} validation images, {len(rows['test'])} test images, "
+                f"{len(bank) if bank else 0} archived captions"
+            )
+        return
     if model is None:
+        import torch
+
         if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
-            raise SystemExit("Make physical GPU 3 the only visible CUDA device")
+            raise SystemExit("Expose one CUDA device for inference")
         model = build_model(args)
     from evaluate import build_dataset
 
-    calibrate = getattr(args, "qwen_inslen_calibration", False)
-    methods = ("InsLen",) if calibrate else DETECTORS
+    methods = DETECTORS
     for dataset in datasets:
         out = args.output / args.lvlm / dataset
         out.mkdir(parents=True, exist_ok=True)
         if (out / "summary.json").is_file():
             continue
         _, _, evaluator, _ = build_dataset(SimpleNamespace(dataset=dataset))
-        candidates = qwen_inslen_calibration_grid() if calibrate else reproduction_grid(args.lvlm, dataset)
-        _write_json(out / "candidates.json", candidates)
-        validation_tokens = get_tokens(args, model, manifest, dataset, "validation")
-        validation_rows = score_bank(model, manifest, dataset, evaluator, validation_tokens,
-                                     candidates, out / "validation.jsonl")
+        candidates = caption_grid(args.lvlm, dataset)
+        write_report(out / "candidates.json", candidates)
+        validation_tokens = get_tokens(args, model, manifest, dataset, "validation", banks[dataset])
+        validation_rows = score_bank(
+            model, manifest, dataset, evaluator, validation_tokens, candidates, out / "validation.jsonl"
+        )
         val = metrics(validation_rows, candidates)
-        stable_val = None
-        if calibrate:
-            halves = [metrics(validation_rows[i::2], candidates)["metrics"] for i in (0, 1)]
-            stable_val = {name: min(half[name]["auroc"] for half in halves) for name in candidates}
         selected = {}
         references = {}
         for detector in methods:
-            family = [name for name, config in candidates.items()
-                      if config["detector"] == detector and "diagnostic_component" not in config]
+            family = [
+                name
+                for name, config in candidates.items()
+                if config["detector"] == detector and "diagnostic_component" not in config
+            ]
             references[detector] = family[0]
-            def validation_key(name):
-                auroc = val["metrics"][name]["auroc"]
-                return (stable_val[name], auroc) if stable_val is not None else (auroc,)
-            selected[detector] = max(family, key=validation_key)
-            print(f"{args.lvlm} {dataset} {detector}: validation {selected[detector]} "
-                  f"{val['metrics'][selected[detector]]['auroc']:.4f}", flush=True)
-        _write_json(out / "validation.json", val)
-        paper_settings = {"InsLen": "InsLen/paper_equations", "GLSIM": "GLSIM/original_equations",
-                          "SVAR": "SVAR/5-18/emitted"}
-        paper_settings = {method: paper_settings[method] for method in methods}
-        criterion = "minimum AUROC across two fixed validation halves" if calibrate else "validation AUROC"
-        _write_json(out / "selection.json", {"criterion": criterion, "selected": selected,
-                    "baseline": references, "paper_settings": paper_settings,
-                    "manifest": str(args.manifest.resolve())})
-        fixed = {name: candidates[name] for name in (*references.values(), *selected.values(),
-                                                      *paper_settings.values())}
-        if calibrate:
-            fixed["InsLen/i28_r36_t22/predictor/raw/v1.0_w0.8"] = candidates[
-                "InsLen/i28_r36_t22/predictor/raw/v1.0_w0.8"]
-        test_tokens = get_tokens(args, model, manifest, dataset, "test")
-        test_rows = score_bank(model, manifest, dataset, evaluator, test_tokens, fixed,
-                              out / "test.jsonl")
+            selected[detector] = max(family, key=lambda name: val["metrics"][name]["auroc"])
+            print(
+                f"{args.lvlm} {dataset} {detector}: validation {selected[detector]} "
+                f"{val['metrics'][selected[detector]]['auroc']:.4f}",
+                flush=True,
+            )
+        write_report(out / "validation.json", val)
+        paper_settings = {
+            "InsLen": "InsLen/paper_equations",
+            "GLSIM": "GLSIM/original_equations",
+            "SVAR": "SVAR/5-18/emitted",
+        }
+        paper_settings = (
+            {method: paper_settings[method] for method in methods}
+            if "InsLen/paper_equations" in candidates
+            else {}
+        )
+        criterion = "validation AUROC"
+        write_report(
+            out / "selection.json",
+            {
+                "criterion": criterion,
+                "selected": selected,
+                "baseline": references,
+                "paper_settings": paper_settings,
+                "manifest": str(args.manifest.resolve()),
+            },
+        )
+        fixed = {
+            name: candidates[name]
+            for name in (*references.values(), *selected.values(), *paper_settings.values())
+        }
+        test_tokens = get_tokens(args, model, manifest, dataset, "test", banks[dataset])
+        test_rows = score_bank(
+            model, manifest, dataset, evaluator, test_tokens, fixed, out / "test.jsonl"
+        )
         test = metrics(test_rows, fixed, manifest["seed"])
         paper = dict(zip(DETECTORS, PAPER_AUROC[dataset][MODELS.index(args.lvlm)]))
-        summary = {"model": args.lvlm, "dataset": dataset, "seed": manifest["seed"],
-                   "prompt": manifest["prompt"], "max_new_tokens": manifest["max_new_tokens"],
-                   "baseline": references, "selected": selected, "paper_auroc_percent": paper,
-                   "paper_settings": paper_settings,
-                   "selection_criterion": criterion,
-                   "caption_source": str(archive(dataset)) if args.lvlm == MODELS[0] else "SDPA greedy",
-                   "test": test, "validation": val}
-        _write_json(out / "summary.json", summary)
+        summary = {
+            "model": args.lvlm,
+            "dataset": dataset,
+            "seed": manifest["seed"],
+            "prompt": manifest["prompt"],
+            "max_new_tokens": manifest["max_new_tokens"],
+            "baseline": references,
+            "selected": selected,
+            "paper_auroc_percent": paper,
+            "paper_settings": paper_settings,
+            "selection_criterion": criterion,
+            "caption_source": LLAVA_TOKENS.name if banks[dataset] is not None else "SDPA greedy",
+            "test": test,
+            "validation": val,
+        }
+        write_report(out / "summary.json", summary)
         for method, name in selected.items():
             print(f"{args.lvlm} {dataset} {method}: test {test['metrics'][name]}", flush=True)
     return model
@@ -176,16 +270,20 @@ def parse_args(argv=None):
     parser.add_argument("--lvlm", choices=MODELS, required=True)
     parser.add_argument("--model-path", type=Path)
     parser.add_argument("--dataset", choices=("both", *DATASETS), default="both")
-    parser.add_argument("--manifest", type=Path, required=True)
-    parser.add_argument("--bank-dir", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--manifest", type=Path, default=CAPTION_SPLIT)
+    parser.add_argument("--bank-dir", type=Path, default=PROJECT_ROOT / "results/reproduction_9173/bank")
+    parser.add_argument(
+        "--output", type=Path, default=PROJECT_ROOT / "results/reproduction_9173/caption"
+    )
+    parser.add_argument(
+        "--preflight-only",
+        action="store_true",
+        help="Check split images and archived captions without loading models",
+    )
     parser.add_argument("--batch-size", type=int, default=16)
-    parser.add_argument("--qwen-inslen-calibration", action="store_true")
     args = parser.parse_args(argv)
     if args.batch_size < 1:
         parser.error("Batch size must be positive")
-    if args.qwen_inslen_calibration and args.lvlm != "QwenVL3":
-        parser.error("The calibration follow-up is defined for Qwen3-VL")
     args.model_path = args.model_path or default_model_path(args.lvlm)
     return args
 

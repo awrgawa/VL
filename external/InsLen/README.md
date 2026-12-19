@@ -1,55 +1,12 @@
-# Instruction-Lens-Score
+# InsLen evaluation code
 
-PyTorch implementation of InsLen Score (Instruction Lens Score: *Your Instruction Contributes a Powerful Object Hallucination Detector for Multimodal Large Language Models*), ICML 2026.
+This directory adapts [Fraser Lai’s Instruction Lens Score implementation](https://github.com/Fraserlairh/Instruction-Lens-Score) for the Team Sitamo experiments. The upstream [MIT license](LICENSE) and copyright notice are included.
 
-- Paper: https://arxiv.org/abs/2605.12258
-- ICML 2026 poster: https://icml.cc/virtual/2026/poster/62062
+- [Detector](detector/detector.py) computes scores for aligned object mentions.
+- [Model wrappers](lvlm/) expose token states and image spans for LLaVA-1.5 and OneVision-1.5. The [Qwen3-VL adapter](../../scripts/reproduce/evaluate_qwen.py) registers the third model.
+- [Dataset settings](config/datasets.yaml) point to the project’s `data/` directory. The MSCOCO evaluator uses `coco_ground_truth.json` and the bundled `chair.pkl` cache. The Objects365 evaluator uses the [refined validation annotations](../../data/objects365_refined/), vocabulary mapping and synonyms.
+- [Detector defaults](config/detectors.yaml) describe the baseline evaluator. The [validation grid](../../scripts/reproduce/reproduction_grid.py) and [frozen prompt-study settings](../../scripts/reproduce/false_premise_settings.py) serve different stages of the report.
 
-> Note: I'm currently busy with the job search, so the rest of the project will be released little by little.
+Install the [project requirements](../../requirements.txt) and follow the [experiment guide](../../EXPERIMENTS.md) for the evaluated protocol. [evaluate.py](evaluate.py) remains the entry point for the original caption protocol.
 
-## How to run
-
-```bash
-pip install -r requirements.txt
-```
-
-### Data paths
-
-Data paths in `config/datasets.yaml` point to `../../data`, prepared by
-`../../scripts/reproduce/setup_data.py`. Paths are resolved against this
-InsLen directory; no environment variables are required.
-
-`../../data/objects365_refined` is expected to contain:
-
-```
-val_refined/images/*.jpg
-val_refined/annotations_refined.json
-object_list_refined.txt
-object_list_refined_map.tsv
-```
-
-This Objects365 val split was **additionally annotated and re-screened by
-hand** (human review on top of an automatic pass), so the per-image ground
-truth is more complete than the raw release. Download:
-
-https://www.jianguoyun.com/p/DeDZ6BoQo4jODhjL_agGIAA
-
-After preparing the data, pick a benchmark with `--dataset`:
-
-```bash
-# MSCOCO (default)
-python evaluate.py --dataset MSCOCO --lvlm llava-1.5-7b-hf --num_data 300 --seed 0
-
-# Objects365 (refined val set)
-python evaluate.py --dataset Objects365 --lvlm llava-1.5-7b-hf --num_data 300 --seed 0
-```
-
-Useful flags: `--num_data`, `--seed`, `--max_tokens`, `--inference_temp`,
-`--scale`, `-w`. Per-model detector settings live in `config/detectors.yaml`;
-per-dataset paths in `config/datasets.yaml`. Results go to `log/`, `figures/`
-and `storage/`. The model (`llava-hf/llava-1.5-7b-hf` by default) is downloaded
-automatically from Hugging Face.
-
-## Acknowledgements
-
-Thanks to the authors of [GLSIM](https://github.com/deeplearning-wisc/glsim) for open-sourcing their code — part of this implementation is based on it.
+The upstream project credits [GLSim](https://github.com/deeplearning-wisc/glsim). The caption evaluator builds on [CHAIR](https://github.com/LisaAnne/Hallucination). The [InsLen paper](https://arxiv.org/abs/2605.12258) describes the detector and benchmark results.

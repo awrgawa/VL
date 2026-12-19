@@ -1,4 +1,4 @@
-"""Evaluate POPE Yes/No tokens using the existing InsLen detectors."""
+"""Evaluate the first Yes or No token in a POPE answer."""
 
 # Author confirms Yes/No scoring; token selection and state rules below are our choices.
 # https://github.com/Fraserlairh/Instruction-Lens-Score/issues/1#issuecomment-4761794024
@@ -20,9 +20,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "external" / "InsLen"))
 
 from detector.detector import (
-    _build_word_state, _lm_head_probs, _lm_head_raw,
-    calibrated_local_score, context_consistency_score,
-    score_global, score_mean_prob, score_svar, score_top_k,
+    _build_word_state,
+    _lm_head_probs,
+    _lm_head_raw,
+    calibrated_local_score,
+    context_consistency_score,
+    score_global,
+    score_mean_prob,
+    score_svar,
+    score_top_k,
 )
 from lvlm.LLaVA import LLaVA
 from util import param_dict
@@ -48,9 +54,9 @@ def find_answer_token(tokenizer, output_ids, answer, prediction):
     if match is None:
         return None
     for index in range(len(output_ids)):
-        prefix = tokenizer.decode(output_ids[:index + 1], skip_special_tokens=True)
+        prefix = tokenizer.decode(output_ids[: index + 1], skip_special_tokens=True)
         # Incomplete UTF-8 tokens can temporarily inflate the decoded length.
-        if prefix.startswith(answer[:match.start() + 1]):
+        if prefix.startswith(answer[: match.start() + 1]):
             return index
     return None
 
@@ -58,13 +64,22 @@ def find_answer_token(tokenizer, output_ids, answer, prediction):
 class POPELLaVA(LLaVA):
     def build_model(self, args):
         model_path = args.model_path or f"llava-hf/{self.version}"
-        self.model = LlavaForConditionalGeneration.from_pretrained(
-            model_path, torch_dtype=torch.float16, low_cpu_mem_usage=True,
-            output_attentions=True, output_hidden_states=True,
-            attn_implementation="eager", trust_remote_code=True,
-        ).to(0).eval()
+        self.model = (
+            LlavaForConditionalGeneration.from_pretrained(
+                model_path,
+                torch_dtype=torch.float16,
+                low_cpu_mem_usage=True,
+                output_attentions=True,
+                output_hidden_states=True,
+                attn_implementation="eager",
+                trust_remote_code=True,
+            )
+            .to(0)
+            .eval()
+        )
         self.processor = AutoProcessor.from_pretrained(model_path, trust_remote_code=True)
         self.image_token_id = self.processor.tokenizer.convert_tokens_to_ids("<image>")
+
 
 POPE_MODELS = {
     "llava-1.5-7b-hf": POPELLaVA,
@@ -79,21 +94,28 @@ def evaluate_question(model, image, question, args):
     image_start, image_end = model._image_token_span(inputs["input_ids"][0])
     # Use the released LLaVA decoding settings; Qwen falls back to the paper.
     generation_kwargs = (
-        {"do_sample": False, "num_beams": 1} if args.lvlm == QWEN_KEY
+        {"do_sample": False, "num_beams": 1}
+        if args.lvlm == QWEN_KEY
         else {"do_sample": True, "temperature": args.inference_temp}
     )
     output = model.model.generate(
-        **inputs, max_new_tokens=args.max_tokens, **generation_kwargs,
-        return_dict_in_generate=True, output_hidden_states=True, output_attentions=True,
+        **inputs,
+        max_new_tokens=args.max_tokens,
+        **generation_kwargs,
+        return_dict_in_generate=True,
+        output_hidden_states=True,
+        output_attentions=True,
     )
-    output_ids = output.sequences[0, inputs["input_ids"].shape[1]:]
+    output_ids = output.sequences[0, inputs["input_ids"].shape[1] :]
     tokenizer = model.processor.tokenizer
     answer = tokenizer.decode(output_ids, skip_special_tokens=True)
     prediction = parse_answer(answer)
     index = find_answer_token(tokenizer, output_ids, answer, prediction)
     result = {
-        "answer": answer, "prediction": prediction,
-        "answer_token": None, "scores": None,
+        "answer": answer,
+        "prediction": prediction,
+        "answer_token": None,
+        "scores": None,
         "skip_reason": "no_explicit_matching_yes_no" if index is None else None,
     }
     if index is not None:
@@ -103,32 +125,55 @@ def evaluate_question(model, image, question, args):
         hidden = torch.stack([layer[0, -1] for layer in output.hidden_states[index]])
         attention = torch.cat([layer[:, :, -1:, :] for layer in output.attentions[index]])
         result["answer_token"] = {
-            "index": index, "id": token,
+            "index": index,
+            "id": token,
             "text": tokenizer.decode([token], skip_special_tokens=True),
         }
         result["scores"] = score_answer_token(
-            model, torch.stack(output.hidden_states[0]), hidden, attention,
-            token, image_start, image_end, param_dict[args.lvlm], args.w,
+            model,
+            torch.stack(output.hidden_states[0]),
+            hidden,
+            attention,
+            token,
+            image_start,
+            image_end,
+            param_dict[args.lvlm],
+            args.w,
         )
     return result
 
 
 @torch.no_grad()
-def score_answer_token(model, prompt_hidden, hidden, attention, token,
-                       image_start, image_end, params, global_weight):
+def score_answer_token(
+    model, prompt_hidden, hidden, attention, token, image_start, image_end, params, global_weight
+):
     gl_image = params["glsim_image_layer"]
     gl_text = params["glsim_text_layer"]
     ils_image = params["ils_image_layer"]
     ils_text = params["ils_text_layer"]
     ils_instruction = params["ils_instruction_layer"]
     gl_probs = _lm_head_raw(
-        model, prompt_hidden[gl_image], params["scale"], image_start, image_end,
+        model,
+        prompt_hidden[gl_image],
+        params["scale"],
+        image_start,
+        image_end,
     )
-    ils_probs = gl_probs if ils_image == gl_image else _lm_head_raw(
-        model, prompt_hidden[ils_image], params["scale"], image_start, image_end,
+    ils_probs = (
+        gl_probs
+        if ils_image == gl_image
+        else _lm_head_raw(
+            model,
+            prompt_hidden[ils_image],
+            params["scale"],
+            image_start,
+            image_end,
+        )
     )
     question_probs = _lm_head_probs(
-        model, prompt_hidden[ils_instruction, 0, image_end + 1:], params["scale"],
+        model,
+        prompt_hidden[ils_instruction, 0, image_end + 1 :],
+        params["scale"],
     )
     # A one-token window supplies the selected predictive state to the existing helper.
     state = _build_word_state(
@@ -138,14 +183,20 @@ def score_answer_token(model, prompt_hidden, hidden, attention, token,
         ils_softmax_probs_raw=ils_probs,
         output_ids_rs=torch.tensor([token], device=hidden.device),
         answer_hidden_states=hidden.unsqueeze(0),
-        glsim_image_embeddings=prompt_hidden[gl_image, 0, image_start:image_end + 1].unsqueeze(0),
-        ils_image_embeddings=prompt_hidden[ils_image, 0, image_start:image_end + 1].unsqueeze(0),
+        glsim_image_embeddings=prompt_hidden[gl_image, 0, image_start : image_end + 1].unsqueeze(0),
+        ils_image_embeddings=prompt_hidden[ils_image, 0, image_start : image_end + 1].unsqueeze(0),
         glsim_question_final_embeddings=prompt_hidden[gl_text, 0, -1].unsqueeze(0),
-        ils_question_embeddings=prompt_hidden[ils_instruction, 0, image_end + 1:].unsqueeze(0),
-        glsim_image_layer=gl_image, glsim_text_layer=gl_text,
-        ils_image_layer=ils_image, ils_text_layer=ils_text,
-        answer_attention=[attention], image_start=image_start, image_end=image_end,
-        layer_list=params["layer_list"], k=params["k"], context_num=params["context_num"],
+        ils_question_embeddings=prompt_hidden[ils_instruction, 0, image_end + 1 :].unsqueeze(0),
+        glsim_image_layer=gl_image,
+        glsim_text_layer=gl_text,
+        ils_image_layer=ils_image,
+        ils_text_layer=ils_text,
+        answer_attention=[attention],
+        image_start=image_start,
+        image_end=image_end,
+        layer_list=params["layer_list"],
+        k=params["k"],
+        context_num=params["context_num"],
     )
     scores = {
         "Global": score_global(state).item(),
@@ -189,14 +240,20 @@ def summarize(records):
     metrics = {}
     for detector in DETECTORS:
         # Leave metrics undefined when correct or incorrect scored answers are absent.
-        values = get_measures(
-            [record["scores"][detector] for record in correct],
-            [record["scores"][detector] for record in incorrect],
-        ) if correct and incorrect else (None, None, None)
+        values = (
+            get_measures(
+                [record["scores"][detector] for record in correct],
+                [record["scores"][detector] for record in incorrect],
+            )
+            if correct and incorrect
+            else (None, None, None)
+        )
         metrics[detector] = dict(zip(("AUROC", "AUPR", "FPR95"), values))
     return {
-        "questions": len(records), "scored": len(scored),
-        "scored_correct": len(correct), "scored_incorrect": len(incorrect),
+        "questions": len(records),
+        "scored": len(scored),
+        "scored_correct": len(correct),
+        "scored_incorrect": len(incorrect),
         "coverage": len(scored) / len(records),
         "accuracy": sum(record["correct"] for record in records) / len(records),
         "metrics": metrics,
@@ -219,18 +276,25 @@ def category_mean(summaries):
 
 def parse_args():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--lvlm", default="llava-1.5-7b-hf",
-                        choices=tuple(POPE_MODELS))
-    parser.add_argument("--model_path", help="Local checkpoint or Hugging Face model ID; defaults to the selected model")
+    parser.add_argument("--lvlm", default="llava-1.5-7b-hf", choices=tuple(POPE_MODELS))
+    parser.add_argument(
+        "--model_path", help="Local checkpoint or Hugging Face model ID; defaults to the selected model"
+    )
     parser.add_argument("--data_root", type=Path, default=PROJECT_ROOT / "data" / "pope")
     parser.add_argument("--category", choices=("all", *CATEGORIES), default="all")
-    parser.add_argument("--num_data", type=int, default=0, help="First N questions per category; 0 uses all")
+    parser.add_argument(
+        "--num_data", type=int, default=0, help="First N questions per category; 0 uses all"
+    )
     parser.add_argument("--max_tokens", type=int, default=512)
     parser.add_argument("--inference_temp", type=float, default=0.1, help="LLaVA sampling temperature")
     parser.add_argument("--w", type=float, default=0.5, help="GLSIM global weight")
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--output_dir", type=Path, default=PROJECT_ROOT / "results",
-                        help="Root directory for evaluation results")
+    parser.add_argument(
+        "--output_dir",
+        type=Path,
+        default=PROJECT_ROOT / "results",
+        help="Root directory for evaluation results",
+    )
     args = parser.parse_args()
     if args.num_data < 0 or args.max_tokens < 1 or not 0 <= args.w <= 1:
         parser.error("Require num_data >= 0, max_tokens >= 1, and 0 <= w <= 1")
@@ -252,14 +316,17 @@ def main():
     run_dir = args.output_dir / args.lvlm / "POPE" / f"seed{args.seed}_{datetime.now():%Y%m%d_%H%M%S_%f}"
     run_dir.mkdir(parents=True, exist_ok=False)
     report = {
-        "args": {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()},
+        "args": {
+            key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()
+        },
         "detector_config": param_dict[args.lvlm],
         "prompt": "Q: {question}\nA:",
         "positive_label": "correct answer (including correct No)",
         "answer_rule": "case-insensitive whole-word Yes -> yes; otherwise no",
         "token_rule": "first explicit Yes/No matching the parsed answer; first subtoken",
         "state_rule": "hidden state and attention predicting the selected token",
-        "categories": {}, "category_mean": None,
+        "categories": {},
+        "category_mean": None,
     }
     print(f"Results: {run_dir}", flush=True)
     for category in categories:
@@ -267,10 +334,17 @@ def main():
         with open(run_dir / f"{category}.jsonl", "w", encoding="utf-8") as f:
             for question in tqdm(questions[category], desc=category):
                 result = evaluate_question(
-                    model, str(args.data_root / "images" / question["image"]), question["text"], args,
+                    model,
+                    str(args.data_root / "images" / question["image"]),
+                    question["text"],
+                    args,
                 )
-                record = {**question, **result, "category": category,
-                          "correct": result["prediction"] == question["label"]}
+                record = {
+                    **question,
+                    **result,
+                    "category": category,
+                    "correct": result["prediction"] == question["label"],
+                }
                 f.write(json.dumps(record, ensure_ascii=False, allow_nan=False) + "\n")
                 f.flush()
                 records.append(record)

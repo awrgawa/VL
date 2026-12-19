@@ -1,11 +1,4 @@
-"""Recover InsLen components from saved answers without generating new answers.
-
-Pilot: CUDA_VISIBLE_DEVICES=3 python -u src/recover_components.py --output-dir <dir> --pilot 100
-Full:  CUDA_VISIBLE_DEVICES=3 python -u src/recover_components.py --output-dir <dir>
-Trace: add --instruction-only --pair-ids-file <file> to inspect saved prompts.
-Use --shard-index 0 --num-shards 2 for one of two independent workers.
-Rerunning the same command resumes its output JSONL. Original results are read only.
-"""
+"""Recover the InsLen score components of saved LLaVA answers."""
 
 import argparse
 import hashlib
@@ -57,9 +50,21 @@ def load_inputs(viewer_path):
                 if key not in wanted or wanted[key][1]["source_run"] != name:
                     continue
                 pair, shown = wanted[key]
-                assert all(record[k] == pair[k] for k in ("dataset", "image", "target", "object", "label")), key
-                assert all(record.get(k) == shown.get(k) for k in
-                           ("question", "answer", "span", "status", "token_index", "lexical_token_id", "scores")), key
+                assert all(
+                    record[k] == pair[k] for k in ("dataset", "image", "target", "object", "label")
+                ), key
+                assert all(
+                    record.get(k) == shown.get(k)
+                    for k in (
+                        "question",
+                        "answer",
+                        "span",
+                        "status",
+                        "token_index",
+                        "lexical_token_id",
+                        "scores",
+                    )
+                ), key
                 record["source_run"] = name
                 records.append(record)
     assert len(records) == len(wanted)
@@ -101,46 +106,73 @@ def recover(model, record, params):
     inputs = model._build_inputs(str(ROOT / record["image"]), record["question"])
     assert inputs["input_ids"][0].tolist() == record["prompt_token_ids"], "Prompt tokenization changed"
     image_start, image_end = model._image_token_span(inputs["input_ids"][0])
-    step = model.model(**inputs, use_cache=True, output_hidden_states=True,
-                       output_attentions=False, return_dict=True)
+    step = model.model(
+        **inputs, use_cache=True, output_hidden_states=True, output_attentions=False, return_dict=True
+    )
     prompt_hidden = torch.stack(step.hidden_states)
     cache = step.past_key_values
     prompt_length = inputs["input_ids"].shape[1]
     for j in range(index):
         step = model.model(
-            input_ids=torch.tensor([[record["generated_token_ids"][j]]], device=inputs["input_ids"].device),
+            input_ids=torch.tensor(
+                [[record["generated_token_ids"][j]]], device=inputs["input_ids"].device
+            ),
             past_key_values=cache,
-            attention_mask=torch.ones((1, prompt_length + j + 1), device=inputs["input_ids"].device, dtype=torch.long),
-            use_cache=True, output_hidden_states=True, output_attentions=False, return_dict=True,
+            attention_mask=torch.ones(
+                (1, prompt_length + j + 1), device=inputs["input_ids"].device, dtype=torch.long
+            ),
+            use_cache=True,
+            output_hidden_states=True,
+            output_attentions=False,
+            return_dict=True,
         )
         cache = step.past_key_values
     ii, it, iq = params["ils_image_layer"], params["ils_text_layer"], params["ils_instruction_layer"]
-    probabilities = _lm_head_probs(model, prompt_hidden[iq, 0, image_end + 1:], params["scale"])
+    probabilities = _lm_head_probs(model, prompt_hidden[iq, 0, image_end + 1 :], params["scale"])
     cafe = probabilities[:, token].max(dim=-1).values
     confidence = torch.topk(probabilities[:, token], dim=0, k=params["context_num"]).values.mean().item()
     image_probabilities = _lm_head_raw(model, prompt_hidden[ii], params["scale"], image_start, image_end)
     local = _top_k_cos(
-        token, F.normalize(step.hidden_states[it][0, -1], p=2, dim=-1),
-        prompt_hidden[ii, 0, image_start:image_end + 1].unsqueeze(0),
-        image_probabilities, params["k"], 1,
+        token,
+        F.normalize(step.hidden_states[it][0, -1], p=2, dim=-1),
+        prompt_hidden[ii, 0, image_start : image_end + 1].unsqueeze(0),
+        image_probabilities,
+        params["k"],
+        1,
     )
     cls = (cafe.reshape(1, 1).to(local.device) * local).item()
     old = record["scores"]
     # Fail on a mismatch instead of replacing or silently changing original scores.
     for name, actual in (("CLS", cls), ("MeanProb", confidence)):
         if not math.isclose(actual, old[name], rel_tol=1e-5, abs_tol=1e-10):
-            raise ValueError(f"Replay mismatch: {record['pair_id']} {record['condition']} {name}: {actual} vs {old[name]}")
+            raise ValueError(
+                f"Replay mismatch: {record['pair_id']} {record['condition']} {name}: {actual} vs {old[name]}"
+            )
     assert old["MeanProb"] > 0
     consistency = old["CCS"] / old["MeanProb"]
-    values = dict(S_cafe=cafe.item(), LocalVisualSimilarity=local.item(),
-                  InstructionConfidence=old["MeanProb"], ContextConsistency=consistency,
-                  ContextDistance=params["bias"] - consistency)
+    values = dict(
+        S_cafe=cafe.item(),
+        LocalVisualSimilarity=local.item(),
+        InstructionConfidence=old["MeanProb"],
+        ContextConsistency=consistency,
+        ContextDistance=params["bias"] - consistency,
+    )
     assert all(math.isfinite(v) for v in values.values())
-    return dict(pair_id=record["pair_id"], dataset=record["dataset"], condition=record["condition"],
-                target=record["target"], label=record["label"], source_run=record["source_run"],
-                token_index=index, lexical_token_id=token, components=values,
-                replay_CLS=cls, original_CLS=old["CLS"],
-                replay_MeanProb=confidence, original_CCS=old["CCS"])
+    return dict(
+        pair_id=record["pair_id"],
+        dataset=record["dataset"],
+        condition=record["condition"],
+        target=record["target"],
+        label=record["label"],
+        source_run=record["source_run"],
+        token_index=index,
+        lexical_token_id=token,
+        components=values,
+        replay_CLS=cls,
+        original_CLS=old["CLS"],
+        replay_MeanProb=confidence,
+        original_CCS=old["CCS"],
+    )
 
 
 @torch.inference_mode()
@@ -149,28 +181,58 @@ def recover_instruction(model, record, params):
     inputs = model._build_inputs(str(ROOT / record["image"]), record["question"])
     assert inputs["input_ids"][0].tolist() == record["prompt_token_ids"], "Prompt tokenization changed"
     _, image_end = model._image_token_span(inputs["input_ids"][0])
-    step = model.model(**inputs, use_cache=True, output_hidden_states=True,
-                       output_attentions=False, return_dict=True)
-    trace = inspect_instruction(model, torch.stack(step.hidden_states), record["prompt_token_ids"],
-                                record["lexical_token_id"], image_end, params)
+    step = model.model(
+        **inputs, use_cache=True, output_hidden_states=True, output_attentions=False, return_dict=True
+    )
+    trace = inspect_instruction(
+        model,
+        torch.stack(step.hidden_states),
+        record["prompt_token_ids"],
+        record["lexical_token_id"],
+        image_end,
+        params,
+    )
     confidence, original = trace["InstructionConfidence"], record["scores"]["MeanProb"]
     if not math.isclose(confidence, original, rel_tol=1e-5, abs_tol=1e-10):
-        raise ValueError(f"Replay mismatch: {record['pair_id']} {record['condition']} MeanProb: {confidence} vs {original}")
-    return dict(pair_id=record["pair_id"], dataset=record["dataset"], condition=record["condition"],
-                image=record["image"], question=record["question"], target=record["target"], label=record["label"],
-                source=record["source"], source_run=record["source_run"], token_index=record["token_index"],
-                lexical_token_id=record["lexical_token_id"], instruction_trace=trace,
-                original_MeanProb=original, replay_MeanProb=confidence,
-                MeanProb_absolute_error=abs(confidence - original))
+        raise ValueError(
+            f"Replay mismatch: {record['pair_id']} {record['condition']} MeanProb: {confidence} vs {original}"
+        )
+    return dict(
+        pair_id=record["pair_id"],
+        dataset=record["dataset"],
+        condition=record["condition"],
+        image=record["image"],
+        question=record["question"],
+        target=record["target"],
+        label=record["label"],
+        source=record["source"],
+        source_run=record["source_run"],
+        token_index=record["token_index"],
+        lexical_token_id=record["lexical_token_id"],
+        instruction_trace=trace,
+        original_MeanProb=original,
+        replay_MeanProb=confidence,
+        MeanProb_absolute_error=abs(confidence - original),
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--viewer-data", type=Path, default=ROOT / "vis/data.js")
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--pilot", type=int, default=0, help="Replay a representative subset; 0 means all")
-    parser.add_argument("--instruction-only", action="store_true", help="Save selected prompt positions and vocabulary probabilities without replaying the answer")
-    parser.add_argument("--pair-ids-file", type=Path, help="One pair ID per line; retain every condition for each selected pair")
+    parser.add_argument(
+        "--pilot", type=int, default=0, help="Replay a representative subset; 0 means all"
+    )
+    parser.add_argument(
+        "--instruction-only",
+        action="store_true",
+        help="Save selected prompt positions and vocabulary probabilities without replaying the answer",
+    )
+    parser.add_argument(
+        "--pair-ids-file",
+        type=Path,
+        help="One pair ID per line; retain every condition for each selected pair",
+    )
     parser.add_argument("--shard-index", type=int, default=0)
     parser.add_argument("--num-shards", type=int, default=1)
     parser.add_argument("--log-every", type=int, default=25)
@@ -192,23 +254,36 @@ def main():
         records = [r for r in records if r["pair_id"] in pair_ids]
     if args.pilot:
         records = pilot_records(records, args.pilot)
-    records = records[args.shard_index::args.num_shards]
+    records = records[args.shard_index :: args.num_shards]
     run = args.output_dir.resolve()
     run.mkdir(parents=True, exist_ok=True)
-    config = dict(model=original_config["model"], model_path=original_config["model_path"],
-                  detector_params=original_config["detector_params"], sources=sources,
-                  total_records=total, expected_records=len(records), pilot=args.pilot,
-                  shard_index=args.shard_index, num_shards=args.num_shards,
-                  script_sha256=digest(Path(__file__)),
-                  selection_sha256=hashlib.sha256(json.dumps([(r["pair_id"], r["condition"]) for r in records]).encode()).hexdigest(),
-                  context_consistency="CCS / MeanProb from original saved scores; subject to stored precision",
-                  replay="eager fp16, cached one-token steps, saved prompt and response prefix, no attention outputs")
+    config = dict(
+        model=original_config["model"],
+        model_path=original_config["model_path"],
+        detector_params=original_config["detector_params"],
+        sources=sources,
+        total_records=total,
+        expected_records=len(records),
+        pilot=args.pilot,
+        shard_index=args.shard_index,
+        num_shards=args.num_shards,
+        script_sha256=digest(Path(__file__)),
+        selection_sha256=hashlib.sha256(
+            json.dumps([(r["pair_id"], r["condition"]) for r in records]).encode()
+        ).hexdigest(),
+        context_consistency="CCS / MeanProb from original saved scores; subject to stored precision",
+        replay="eager fp16, cached one-token steps, saved prompt and response prefix, no attention outputs",
+    )
     if args.pair_ids_file:
-        config.update(pair_ids_file=str(args.pair_ids_file.resolve()), pair_ids_sha256=digest(args.pair_ids_file))
+        config.update(
+            pair_ids_file=str(args.pair_ids_file.resolve()), pair_ids_sha256=digest(args.pair_ids_file)
+        )
     if args.instruction_only:
-        config.update(instruction_only=True,
-                      instruction_helper_sha256=digest(Path(inspect_instruction.__code__.co_filename)),
-                      replay="eager fp16, saved image and prompt only, no answer replay or attention outputs")
+        config.update(
+            instruction_only=True,
+            instruction_helper_sha256=digest(Path(inspect_instruction.__code__.co_filename)),
+            replay="eager fp16, saved image and prompt only, no answer replay or attention outputs",
+        )
         config.pop("context_consistency")
     output_path = run / ("instruction_traces.jsonl" if args.instruction_only else "components.jsonl")
     config_path = run / "config.json"
@@ -220,7 +295,10 @@ def main():
     expected = {(r["pair_id"], r["condition"]) for r in records}
     assert completed.keys() <= expected
     pending = [r for r in records if (r["pair_id"], r["condition"]) not in completed]
-    print(f"Selected {len(records):,}/{total:,} records; {len(completed):,} completed; {len(pending):,} pending.", flush=True)
+    print(
+        f"Selected {len(records):,}/{total:,} records; {len(completed):,} completed; {len(pending):,} pending.",
+        flush=True,
+    )
     if not pending:
         return
     load_start = time.perf_counter()
@@ -251,16 +329,26 @@ def main():
                     measured = timings[1:] if len(timings) > 1 else timings
                     average = sum(measured) / len(measured)
                     recent = timings[-100:]
-                    status = dict(state="complete" if done == len(records) else "running", completed=done,
-                                  expected=len(records), elapsed_seconds=time.perf_counter() - started,
-                                  mean_seconds_per_record=average, recent_seconds_per_record=sum(recent) / len(recent),
-                                  remaining_seconds=(len(records) - done) * average,
-                                  projected_full_one_gpu_seconds=total * average,
-                                  updated_utc=datetime.now(timezone.utc).isoformat())
+                    status = dict(
+                        state="complete" if done == len(records) else "running",
+                        completed=done,
+                        expected=len(records),
+                        elapsed_seconds=time.perf_counter() - started,
+                        mean_seconds_per_record=average,
+                        recent_seconds_per_record=sum(recent) / len(recent),
+                        remaining_seconds=(len(records) - done) * average,
+                        projected_full_one_gpu_seconds=total * average,
+                        updated_utc=datetime.now(timezone.utc).isoformat(),
+                    )
                     write_json(run / "status.json", status)
-                    print(f"{done:,}/{len(records):,} | {average:.3f} s/record | remaining {status['remaining_seconds']/3600:.2f} h", flush=True)
+                    print(
+                        f"{done:,}/{len(records):,} | {average:.3f} s/record | remaining {status['remaining_seconds'] / 3600:.2f} h",
+                        flush=True,
+                    )
     except Exception as error:
-        status.update(state="failed", error=str(error), updated_utc=datetime.now(timezone.utc).isoformat())
+        status.update(
+            state="failed", error=str(error), updated_utc=datetime.now(timezone.utc).isoformat()
+        )
         write_json(run / "status.json", status)
         raise
     print(f"Results saved to {output_path}", flush=True)

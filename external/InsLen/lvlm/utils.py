@@ -1,11 +1,4 @@
-"""Shared helpers for LVLM wrappers and the GL_sim detector.
-
-``find_word`` resolves a detected caption word to a vocabulary token id by
-probing a few common surface forms (with/without leading space, plural
-suffixes). It is used by :mod:`detector.detector` for models whose tokenizer
-does not map words to ids directly, and is kept here (rather than inside a
-specific model file) so it survives adding/removing individual model wrappers.
-"""
+"""Align an object name with its generated tokens."""
 
 _PREFIXES = ("", " ")
 _SUFFIXES = ("", "s", "es")

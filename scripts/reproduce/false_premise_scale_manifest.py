@@ -1,25 +1,21 @@
-"""Freeze additional test images for three false-premise experiments.
+"""Prepare the discovery split of 2,186 images for the prompt comparison."""
 
-Reuse the original validation pairs and take no original test or validation
-images in the new test split. POPE uses the remaining 186 images with the
-same target selection as the archive cross-check. MSCOCO excludes all POPE
-images and previous caption subsets. Objects365 excludes the earlier 9173
-caption/calibration images, but archived LLaVA generations exist throughout
-its entire pool. All models, detectors and stages share this manifest.
-
-The manifest records the four natural prompts used here and the same five
-teacher prompts as the original experiment. Extra controlled prompts are
-derived from these targets by false_premise_extra_teacher.py.
-"""
+import argparse
 from collections import defaultdict
 import json
 from pathlib import Path
 
 from false_premise_common import (
-    PROJECT_ROOT, TEACHER_CONDITIONS, _balanced_split, _dataset_sha256,
-    _mscoco_split, _reviewed_pairs, load_manifest,
+    PROJECT_ROOT,
+    TEACHER_CONDITIONS,
+    _balanced_split,
+    _dataset_sha256,
+    _mscoco_split,
+    _reviewed_pairs,
+    load_manifest,
 )
-from sweep_pope import write_report
+from manifests import check_images, install, reference
+from report_io import write_report
 
 SEED = 9174
 COUNTS = {"pope": 186, "mscoco": 1000, "objects365": 1000}
@@ -47,8 +43,8 @@ def filenames(rows):
     return {Path(r["image"]).name for r in rows}
 
 
-def validate(data, previous, blocked):
-    if data["seed"] != SEED or data["previous_sha256"] != _dataset_sha256(PREVIOUS / "manifest.json"):
+def validate(data, previous, blocked, base):
+    if data["seed"] != SEED or data["previous_sha256"] != _dataset_sha256(base):
         raise ValueError("Unexpected original split or extension seed")
     pope = filenames(data["datasets"]["pope"]["test"]) | blocked["pope"]
     if len(pope) != 500:
@@ -58,16 +54,23 @@ def validate(data, previous, blocked):
         if split["validation"] != previous["datasets"][ds]["validation"]:
             raise ValueError(f"{ds} validation sample changed")
         test = split["test"]
+        check_images(split["validation"] + test)
         names = filenames(test)
-        if (len(names) != size or len({r["pair_id"] for r in test}) != size*2
-                or names & blocked[ds] or (ds == "mscoco" and names & pope)):
+        if (
+            len(names) != size
+            or len({r["pair_id"] for r in test}) != size * 2
+            or names & blocked[ds]
+            or (ds == "mscoco" and names & pope)
+        ):
             raise ValueError(f"Overlapping or incomplete {ds} test split")
         labels = defaultdict(list)
         for row in test:
-            if (row["dataset"] != ds or row["split"] != "test"
-                    or set(row["natural_questions"]) != set(PROMPTS)
-                    or set(row["questions"]) != set(TEACHER_CONDITIONS)
-                    or not (PROJECT_ROOT / row["image"]).is_file()):
+            if (
+                row["dataset"] != ds
+                or row["split"] != "test"
+                or set(row["natural_questions"]) != set(PROMPTS)
+                or set(row["questions"]) != set(TEACHER_CONDITIONS)
+            ):
                 raise ValueError(f"Invalid pair {row['pair_id']}")
             labels[row["image"]].append(row["label"])
         if any(sorted(group) != [0, 1] for group in labels.values()):
@@ -79,22 +82,38 @@ def validate(data, previous, blocked):
             raise ValueError("POPE target selection differs from archive check")
 
 
-def prepare(root=ROOT):
-    root.mkdir(parents=True, exist_ok=True)
+def prepare(root=ROOT, *, from_history=False):
+    """Use the published split or reconstruct it from the original caption runs."""
     path = root / "manifest.json"
-    base = PREVIOUS / "manifest.json"
+    base = PREVIOUS / "manifest.json" if from_history else reference(9173)
     original = load_manifest(base)
-    blocked = caption_exclusions()
+    # The published digest fixes the caption exclusions even without the old runs.
+    blocked = caption_exclusions() if from_history else defaultdict(set)
     for ds, old in original["datasets"].items():
         blocked[ds].update(filenames(old["validation"] + old["test"]))
+    if not from_history:
+        source = reference(SEED)
+        validate(load_manifest(source), original, blocked, base)
+        return install(source, path)
+
+    root.mkdir(parents=True, exist_ok=True)
     if path.is_file():
-        validate(load_manifest(path), original, blocked)
+        validate(load_manifest(path), original, blocked, base)
         return path
-    data = dict(schema_version=1, seed=SEED, validation_images=64, test_images=COUNTS,
-                previous_sha256=_dataset_sha256(base), datasets={}, provenance={},
-                natural_conditions=PROMPTS, teacher_conditions=TEACHER_CONDITIONS,
-                sampling_seeds={"pope": 9173, "mscoco": SEED, "objects365": SEED},
-                excluded_filenames={k: len(v) for k, v in blocked.items()})
+    data = dict(
+        schema_version=1,
+        seed=SEED,
+        validation_images=64,
+        test_images=COUNTS,
+        previous_sha256=_dataset_sha256(base),
+        datasets={},
+        provenance={},
+        natural_conditions=PROMPTS,
+        teacher_conditions=TEACHER_CONDITIONS,
+        sampling_seeds={"pope": 9173, "mscoco": SEED, "objects365": SEED},
+        excluded_filenames={k: len(v) for k, v in blocked.items()},
+    )
+    all_pope = set()
     for ds in ("pope", "objects365", "mscoco"):
         if ds == "mscoco":
             sample, sources = _mscoco_split(SEED, 0, COUNTS[ds], all_pope, skip_sampling=blocked[ds])
@@ -107,12 +126,21 @@ def prepare(root=ROOT):
             sample = _balanced_split(rest, ds, data["sampling_seeds"][ds], 0, COUNTS[ds])
         for row in sample["test"]:
             row["natural_questions"] = {c: row["natural_questions"][c] for c in PROMPTS}
-        data["datasets"][ds] = {"validation": original["datasets"][ds]["validation"], "test": sample["test"]}
+        data["datasets"][ds] = {
+            "validation": original["datasets"][ds]["validation"],
+            "test": sample["test"],
+        }
         data["provenance"][ds] = sources
-    validate(data, original, blocked)
+    validate(data, original, blocked, base)
     write_report(path, data)
     return path
 
 
 if __name__ == "__main__":
-    print(prepare())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--from-history",
+        action="store_true",
+        help="Use the original pilot and caption archives to check or build the split",
+    )
+    print(prepare(from_history=parser.parse_args().from_history))

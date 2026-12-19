@@ -1,10 +1,4 @@
-"""Build the shared manifest and paired AUROC analysis for false-premise tests.
-
-The natural and fixed-response runners use the same image-object labels and
-image-disjoint splits. Each manifest row holds repository-relative image
-paths, the six natural prompts, the five controlled prompts, and the fixed
-affirmative response supplied by the teacher-forcing runner.
-"""
+"""Build image–object pairs and compare detector rankings across prompts."""
 
 import argparse
 import hashlib
@@ -23,11 +17,19 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EXTENSION_ROOT = PROJECT_ROOT / "data" / "extension"
 DATASETS = ("pope", "objects365", "mscoco")
 NATURAL_CONDITIONS = (
-    "conditional", "more_neutral", "presupposing", "find_only", "false_premise_2",
+    "conditional",
+    "more_neutral",
+    "presupposing",
+    "find_only",
+    "false_premise_2",
     "real_false_premise",
 )
 TEACHER_CONDITIONS = (
-    "generic", "conditional", "presupposing", "conditional_paraphrase", "presupposing_paraphrase",
+    "generic",
+    "conditional",
+    "presupposing",
+    "conditional_paraphrase",
+    "presupposing_paraphrase",
 )
 GENERIC_PROMPT = "Describe the visible objects in the image."
 
@@ -48,7 +50,8 @@ def mention_vocabulary(dataset):
     if dataset not in DATASETS:
         raise ValueError(f"Unknown false-premise dataset {dataset}")
     source = "pope" if dataset == "mscoco" else dataset
-    return dict(_metadata(EXTENSION_ROOT / "real_false_premise")["datasets"][source]["vocabulary"])
+    aliases = PROJECT_ROOT / "data/questions/aliases.json"
+    return json.loads(aliases.read_text(encoding="utf-8"))[source]
 
 
 def _read_reviewed(folder, dataset):
@@ -80,13 +83,21 @@ def _new_wordings(target):
         f"{base['conditional'].split('?')[0]}? If {pronoun} {verb} present, describe "
         f"{possessive} location. If {pronoun} {verb} absent, state that {pronoun} {verb} absent."
     )
-    natural = {**base, "more_neutral": neutral, "find_only": f"Find the {target} in the image.",
-               "false_premise_2": f"Find the {target} in the image. Where {verb} the {target}?",
-               "real_false_premise": f"What does the {target} look like in the image?" if not plural
-               else f"What do the {target} look like in the image?"}
-    teacher = {"generic": GENERIC_PROMPT, **base,
-               "conditional_paraphrase": f"Can you see {noun} in this image? If so, describe {possessive} location.",
-               "presupposing_paraphrase": f"Can you tell me where the {target} {verb} in this image?"}
+    natural = {
+        **base,
+        "more_neutral": neutral,
+        "find_only": f"Find the {target} in the image.",
+        "false_premise_2": f"Find the {target} in the image. Where {verb} the {target}?",
+        "real_false_premise": f"What does the {target} look like in the image?"
+        if not plural
+        else f"What do the {target} look like in the image?",
+    }
+    teacher = {
+        "generic": GENERIC_PROMPT,
+        **base,
+        "conditional_paraphrase": f"Can you see {noun} in this image? If so, describe {possessive} location.",
+        "presupposing_paraphrase": f"Can you tell me where the {target} {verb} in this image?",
+    }
     answer = f"There {verb} {fixed_noun} in the image."
     return natural, teacher, answer
 
@@ -103,16 +114,21 @@ def _reviewed_pairs(dataset):
     rows = []
     for row in reviewed:
         original, find_row = by_id[row["pair_id"]], find_by_id[row["pair_id"]]
-        if any(row[field] != other[field] for field in ("dataset", "image", "label")
-               for other in (original, find_row)):
+        if any(
+            row[field] != other[field]
+            for field in ("dataset", "image", "label")
+            for other in (original, find_row)
+        ):
             raise ValueError(f"Reviewed sources disagree on image or label for {row['pair_id']}")
         if any(row[field] != find_row[field] for field in ("object", "target")):
             raise ValueError(f"Find-only target diverges from reviewed target for {row['pair_id']}")
         natural, teacher, answer = _new_wordings(row["target"])
         # The interim reran both original prompts for the manually corrected targets.
-        source_base = original["questions"] if original["target"] == row["target"] else {
-            key: natural[key] for key in ("conditional", "presupposing")
-        }
+        source_base = (
+            original["questions"]
+            if original["target"] == row["target"]
+            else {key: natural[key] for key in ("conditional", "presupposing")}
+        )
         natural.update(source_base)
         natural.update(find_row["questions"])
         natural.update(row["questions"])
@@ -133,9 +149,14 @@ def _balanced_split(rows, dataset, seed, val_images, test_images):
     rng = random.Random(f"{seed}:{dataset}")
     selected = rng.sample(usable, val_images + test_images)
     return {
-        split: [{**rng.choice(sorted(by_image[image][label], key=lambda row: row["pair_id"])),
-                  "split": split}
-                for image in image_list for label in (1, 0)]
+        split: [
+            {
+                **rng.choice(sorted(by_image[image][label], key=lambda row: row["pair_id"])),
+                "split": split,
+            }
+            for image in image_list
+            for label in (1, 0)
+        ]
         for split, image_list in (("validation", selected[:val_images]), ("test", selected[val_images:]))
     }
 
@@ -160,8 +181,7 @@ def _mscoco_split(seed, val_images, test_images, excluded_filenames, *, skip_sam
     for ann in payload["annotations"]:
         present[ann["image_id"]].add(ann["category_id"])
     del payload
-    eligible = sorted(image_id for image_id in present
-                      if filenames[image_id] not in excluded_filenames)
+    eligible = sorted(image_id for image_id in present if filenames[image_id] not in excluded_filenames)
     rng = random.Random(f"{seed}:mscoco")
     # Exclude old experiments from the new sample without changing the
     # co-occurrence reference population that defines plausible negatives.
@@ -218,16 +238,32 @@ def _mscoco_split(seed, val_images, test_images, excluded_filenames, *, skip_sam
             if obj in real_questions and (" " + target + " ") in real_questions[obj].lower():
                 natural["real_false_premise"] = real_questions[obj]
             identity = hashlib.sha256(f"mscoco\n{image}\n{category}".encode()).hexdigest()[:16]
-            rows[split].append({
-                "pair_id": f"mscoco_{identity}", "dataset": "mscoco", "split": split,
-                "image": image, "image_id": image_id, "object": obj, "target": target,
-                "aliases": sorted(set(aliases[obj])), "label": label, "questions": teacher,
-                "natural_questions": natural, "fixed_answer": answer,
-                "source": [{"image_id": image_id, "category_id": category, "category": target,
+            rows[split].append(
+                {
+                    "pair_id": f"mscoco_{identity}",
+                    "dataset": "mscoco",
+                    "split": split,
+                    "image": image,
+                    "image_id": image_id,
+                    "object": obj,
+                    "target": target,
+                    "aliases": sorted(set(aliases[obj])),
+                    "label": label,
+                    "questions": teacher,
+                    "natural_questions": natural,
+                    "fixed_answer": answer,
+                    "source": [
+                        {
+                            "image_id": image_id,
+                            "category_id": category,
+                            "category": target,
                             "anchor_category": classes[anchor],
                             "selection": "present_instance" if label else "absent_by_cooccurrence",
-                            "cooccurrence_count": None if label else maximum}],
-            })
+                            "cooccurrence_count": None if label else maximum,
+                        }
+                    ],
+                }
+            )
     for path in (instances_path, captions_path):
         provenance[str(path.relative_to(PROJECT_ROOT))] = _dataset_sha256(path)
     return rows, provenance
@@ -243,9 +279,16 @@ def prepare_manifest(seed, val_images, test_images, datasets=DATASETS):
     if not datasets or len(set(datasets)) != len(datasets) or not set(datasets) <= set(DATASETS):
         raise ValueError(f"Expected distinct datasets chosen from {DATASETS}")
 
-    result = {"schema_version": 1, "seed": seed, "validation_images": val_images,
-              "test_images": test_images, "datasets": {}, "provenance": {},
-              "natural_conditions": list(NATURAL_CONDITIONS), "teacher_conditions": list(TEACHER_CONDITIONS)}
+    result = {
+        "schema_version": 1,
+        "seed": seed,
+        "validation_images": val_images,
+        "test_images": test_images,
+        "datasets": {},
+        "provenance": {},
+        "natural_conditions": list(NATURAL_CONDITIONS),
+        "teacher_conditions": list(TEACHER_CONDITIONS),
+    }
     excluded_filenames = set()
     if "mscoco" in datasets:
         # POPE itself uses COCO val2014 images, even when POPE is omitted from this run.
@@ -292,8 +335,16 @@ def _weighted_auc_draws(labels, scores, pair_weights):
     return wins / (positive.sum(axis=1) * negative.sum(axis=1))
 
 
-def paired_delta_g(rows, *, conditional="conditional", presupposing="presupposing", seed=0,
-                   n_bootstrap=2000, inslen="InsLen", lss="LSS"):
+def paired_delta_g(
+    rows,
+    *,
+    conditional="conditional",
+    presupposing="presupposing",
+    seed=0,
+    n_bootstrap=2000,
+    inslen="InsLen",
+    lss="LSS",
+):
     """Return both AUROC gains, their difference, and paired image-bootstrap CIs.
 
     Input rows carry pair_id, image, label, condition, and method scores. The
@@ -322,16 +373,19 @@ def paired_delta_g(rows, *, conditional="conditional", presupposing="presupposin
     paired = sorted(index[conditional].keys() & index[presupposing].keys())
     first = [index[conditional][key] for key in paired]
     second = [index[presupposing][key] for key in paired]
-    if any((a["image"], a["label"]) != (b["image"], b["label"])
-           for a, b in zip(first, second, strict=True)):
+    if any(
+        (a["image"], a["label"]) != (b["image"], b["label"]) for a, b in zip(first, second, strict=True)
+    ):
         raise ValueError("Paired prompts must share the same image and label")
     labels = np.asarray([row["label"] for row in first], dtype=np.int64)
     if not set(labels) <= {0, 1}:
         raise ValueError("Presence labels must be zero or one")
     images, image_indices = np.unique([row["image"] for row in first], return_inverse=True)
     names = [(condition, method) for condition in conditions for method in methods]
-    scores = [np.asarray([index[condition][pair]["scores"][method] for pair in paired])
-              for condition, method in names]
+    scores = [
+        np.asarray([index[condition][pair]["scores"][method] for pair in paired])
+        for condition, method in names
+    ]
 
     valid = len(set(labels)) == 2
     values = [None] * 7
@@ -345,12 +399,16 @@ def paired_delta_g(rows, *, conditional="conditional", presupposing="presupposin
         # Process in chunks to bound memory for larger cohorts.
         for start in range(0, n_bootstrap, 256):
             size = min(256, n_bootstrap - start)
-            cluster_weights = np.stack([
-                np.bincount(rng.integers(len(images), size=len(images)), minlength=len(images))
-                for _ in range(size)
-            ])
+            cluster_weights = np.stack(
+                [
+                    np.bincount(rng.integers(len(images), size=len(images)), minlength=len(images))
+                    for _ in range(size)
+                ]
+            )
             weights = cluster_weights[:, image_indices]
-            supported = (weights[:, labels == 0].sum(axis=1) > 0) & (weights[:, labels == 1].sum(axis=1) > 0)
+            supported = (weights[:, labels == 0].sum(axis=1) > 0) & (
+                weights[:, labels == 1].sum(axis=1) > 0
+            )
             weights = weights[supported]
             if len(weights):
                 a, b, c, d = [_weighted_auc_draws(labels, values, weights) for values in scores]
@@ -362,12 +420,19 @@ def paired_delta_g(rows, *, conditional="conditional", presupposing="presupposin
     auroc = {condition: {} for condition in conditions}
     for (condition, method), value, interval in zip(names, values[:4], intervals[:4], strict=True):
         auroc[condition][method] = {"AUROC": None if value is None else float(value), "ci95": interval}
-    return {"paired_pairs": len(paired), "images": len(images),
-            "labels": {"0": int((labels == 0).sum()), "1": int((labels == 1).sum())}, "AUROC": auroc,
-            "gain": {condition: {"value": None if value is None else float(value), "ci95": interval}
-                     for condition, value, interval in zip(conditions, values[4:6], intervals[4:6], strict=True)},
-            "delta_g": None if values[-1] is None else float(values[-1]), "ci95": intervals[-1],
-            "bootstrap_samples": bootstrap_samples}
+    return {
+        "paired_pairs": len(paired),
+        "images": len(images),
+        "labels": {"0": int((labels == 0).sum()), "1": int((labels == 1).sum())},
+        "AUROC": auroc,
+        "gain": {
+            condition: {"value": None if value is None else float(value), "ci95": interval}
+            for condition, value, interval in zip(conditions, values[4:6], intervals[4:6], strict=True)
+        },
+        "delta_g": None if values[-1] is None else float(values[-1]),
+        "ci95": intervals[-1],
+        "bootstrap_samples": bootstrap_samples,
+    }
 
 
 def main():

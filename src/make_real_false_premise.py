@@ -1,12 +1,4 @@
-"""Generate one attribute/activity question per target name, without images or GT.
-
-CUDA_VISIBLE_DEVICES=3 python -u src/make_real_false_premise.py --limit 100
-Inspect questions.jsonl and fill review.csv, then run with --apply-review.
-Use --limit 0 to extend the same bank to all targets. Existing questions are kept.
-Run --export after review to build the three-condition evaluation datasets beside
-the question bank. Original evaluation datasets are kept unchanged.
-Requires a separate vLLM >= 0.17 environment for Qwen3.5, not the VL environment.
-"""
+"""Generate and review one attribute or activity question per object."""
 
 import argparse
 from collections import Counter
@@ -22,7 +14,7 @@ import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL = "/home/siyoon/reproduce/nas_data2/LLM_weight/llm/Qwen3/Qwen3.5-9B"
+MODEL = str(ROOT / "models/Qwen3.5-9B")
 SYSTEM_PROMPT = """Write one short English question for an image-question experiment.
 You receive only an object name and sometimes a dictionary meaning. You do not
 receive an image and must not invent what an image contains.
@@ -106,8 +98,10 @@ def read_targets(data_dir):
             identity = (dataset, row["object"])
             targets.setdefault(target, set()).add(identity)
     # Labels, images, pair frequencies and model answers are not sent to the LLM.
-    return {target: [{"dataset": ds, "object": obj} for ds, obj in sorted(identities)]
-            for target, identities in sorted(targets.items())}, sources
+    return {
+        target: [{"dataset": ds, "object": obj} for ds, obj in sorted(identities)]
+        for target, identities in sorted(targets.items())
+    }, sources
 
 
 def user_input(target):
@@ -120,9 +114,13 @@ def user_input(target):
 def messages(target):
     chat = [{"role": "system", "content": SYSTEM_PROMPT}]
     for name, question, kind in FEW_SHOTS:
-        chat += [{"role": "user", "content": user_input(name)},
-                 {"role": "assistant", "content": json.dumps(
-                     {"question": question, "question_type": kind, "note": ""})}]
+        chat += [
+            {"role": "user", "content": user_input(name)},
+            {
+                "role": "assistant",
+                "content": json.dumps({"question": question, "question_type": kind, "note": ""}),
+            },
+        ]
     return chat + [{"role": "user", "content": user_input(target)}]
 
 
@@ -141,7 +139,11 @@ def validate_question(target, question):
         issues.append("missing_image_context")
     if not re.match(r"^(What|Which|How)\b", question):
         issues.append("unexpected_question_form")
-    if re.search(r"\b(where|why|if|eating|holding|carrying|wearing|written|inside|filled|driving|parked)\b", question, re.I):
+    if re.search(
+        r"\b(where|why|if|eating|holding|carrying|wearing|written|inside|filled|driving|parked)\b",
+        question,
+        re.I,
+    ):
         issues.append("location_or_additional_assumption")
     return issues
 
@@ -164,21 +166,36 @@ def save_records(output, records):
     temporary = output / "questions.jsonl.tmp"
     temporary.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records.values()))
     temporary.replace(output / "questions.jsonl")
-    fields = ["target", "generated_question", "question_type", "validation_issues",
-              "decision", "edited_question", "edited_question_type", "review_note"]
+    fields = [
+        "target",
+        "generated_question",
+        "question_type",
+        "validation_issues",
+        "decision",
+        "edited_question",
+        "edited_question_type",
+        "review_note",
+    ]
     with (output / "review.csv.tmp").open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         for r in records.values():
             review = r.get("review", {})
             previous = previous_reviews.get(r["target"], {})
-            writer.writerow(dict(target=r["target"], generated_question=r["generated_question"],
-                                 question_type=r.get("generated_question_type", r["question_type"]),
-                                 validation_issues=";".join(r["validation_issues"]),
-                                 decision=previous.get("decision", review.get("decision", "")),
-                                 edited_question=previous.get("edited_question", review.get("edited_question", "")),
-                                 edited_question_type=previous.get("edited_question_type", review.get("edited_question_type", "")),
-                                 review_note=previous.get("review_note", review.get("note", ""))))
+            writer.writerow(
+                dict(
+                    target=r["target"],
+                    generated_question=r["generated_question"],
+                    question_type=r.get("generated_question_type", r["question_type"]),
+                    validation_issues=";".join(r["validation_issues"]),
+                    decision=previous.get("decision", review.get("decision", "")),
+                    edited_question=previous.get("edited_question", review.get("edited_question", "")),
+                    edited_question_type=previous.get(
+                        "edited_question_type", review.get("edited_question_type", "")
+                    ),
+                    review_note=previous.get("review_note", review.get("note", "")),
+                )
+            )
     (output / "review.csv.tmp").replace(review_path)
 
 
@@ -203,10 +220,17 @@ def apply_review(output, records):
         record["question"] = None if decision == "reject" else question
         record["generated_question_type"], record["question_type"] = original_kind, kind
         record["status"] = "rejected" if decision == "reject" else "approved"
-        record["review"] = {"decision": decision, "edited_question": row["edited_question"],
-                            "edited_question_type": edited_kind, "note": row["review_note"]}
+        record["review"] = {
+            "decision": decision,
+            "edited_question": row["edited_question"],
+            "edited_question_type": edited_kind,
+            "note": row["review_note"],
+        }
     save_records(output, records)
-    print(f"Reviewed {len(records)} targets: {sum(r['status'] == 'approved' for r in records.values())} approved.", flush=True)
+    print(
+        f"Reviewed {len(records)} targets: {sum(r['status'] == 'approved' for r in records.values())} approved.",
+        flush=True,
+    )
 
 
 def export_datasets(data_dir, output, records):
@@ -219,8 +243,9 @@ def export_datasets(data_dir, output, records):
     if config["data_sha256"] != sources or set(records) != set(targets):
         raise ValueError("Question bank and source datasets do not match")
     for record in records.values():
-        if (record["status"] != "approved"
-                or validate_question(reviewed_target(record), record["question"])):
+        if record["status"] != "approved" or validate_question(
+            reviewed_target(record), record["question"]
+        ):
             raise ValueError(f"Unreviewed or invalid question: {record['target']}")
 
     metadata = deepcopy(json.loads((data_dir / "metadata.json").read_text()))
@@ -231,9 +256,15 @@ def export_datasets(data_dir, output, records):
         "false_premise_2": "Find the {target} in the image. Where is/are the {target}?",
         "real_false_premise": "Reviewed object-specific question from questions.jsonl",
     }
-    metadata["question_bank_sha256"] = hashlib.sha256((output / "questions.jsonl").read_bytes()).hexdigest()
-    metadata["generation_config_sha256"] = hashlib.sha256((output / "generation_config.json").read_bytes()).hexdigest()
-    metadata["pair_corrections"] = [r["target_correction"] for r in records.values() if "target_correction" in r]
+    metadata["question_bank_sha256"] = hashlib.sha256(
+        (output / "questions.jsonl").read_bytes()
+    ).hexdigest()
+    metadata["generation_config_sha256"] = hashlib.sha256(
+        (output / "generation_config.json").read_bytes()
+    ).hexdigest()
+    metadata["pair_corrections"] = [
+        r["target_correction"] for r in records.values() if "target_correction" in r
+    ]
     prepared, applied_corrections = {}, []
     for name in ("pope", "objects365"):
         source_path = data_dir / f"{name}.jsonl"
@@ -257,8 +288,12 @@ def export_datasets(data_dir, output, records):
                 for field in ("pair_id", "dataset", "image", "object", "target", "label"):
                     if pair[field] != expected[field]:
                         raise ValueError(f"Correction is not valid for this pair: {pair['pair_id']}")
-                pair.update(target=correction["target"], object=correction["object"],
-                            aliases=correction["aliases"], label=correction["label"])
+                pair.update(
+                    target=correction["target"],
+                    object=correction["object"],
+                    aliases=correction["aliases"],
+                    label=correction["label"],
+                )
                 applied_corrections.append(pair["pair_id"])
             elif pair["object"] == "Canned":
                 pair.update(target="can", aliases=["can", "cans", "tin can", "tin cans"])
@@ -285,12 +320,16 @@ def export_datasets(data_dir, output, records):
         if len({p["pair_id"] for p in pairs}) != len(pairs):
             raise ValueError(f"Duplicate pairs in {name}")
         prepared[name] = "".join(json.dumps(p, ensure_ascii=False) + "\n" for p in pairs)
-        details.update(file=f"{name}.jsonl", sha256=hashlib.sha256(prepared[name].encode()).hexdigest(),
-                       pairs=len(pairs), images=len({p["image"] for p in pairs}),
-                       questions=len(pairs) * len(metadata["conditions"]),
-                       labels=dict(sorted(Counter(str(p["label"]) for p in pairs).items())),
-                       vocabulary=dict(sorted(vocabulary.items())),
-                       prepared_source={"file": str(source_path.resolve()), "sha256": sources[name]})
+        details.update(
+            file=f"{name}.jsonl",
+            sha256=hashlib.sha256(prepared[name].encode()).hexdigest(),
+            pairs=len(pairs),
+            images=len({p["image"] for p in pairs}),
+            questions=len(pairs) * len(metadata["conditions"]),
+            labels=dict(sorted(Counter(str(p["label"]) for p in pairs).items())),
+            vocabulary=dict(sorted(vocabulary.items())),
+            prepared_source={"file": str(source_path.resolve()), "sha256": sources[name]},
+        )
     expected_corrections = [c["source_pair"]["pair_id"] for c in metadata["pair_corrections"]]
     if sorted(applied_corrections) != sorted(expected_corrections):
         raise ValueError("A pair correction is unused or was applied more than once")
@@ -299,7 +338,10 @@ def export_datasets(data_dir, output, records):
         temporary = output / f"{name}.jsonl.tmp"
         temporary.write_text(content)
         temporary.replace(output / f"{name}.jsonl")
-        print(f"{name}: {metadata['datasets'][name]['pairs']} pairs, {metadata['datasets'][name]['questions']} questions", flush=True)
+        print(
+            f"{name}: {metadata['datasets'][name]['pairs']} pairs, {metadata['datasets'][name]['questions']} questions",
+            flush=True,
+        )
     write_json(output / "metadata.json", metadata)
     print(f"Final evaluation data: {output}", flush=True)
 
@@ -313,9 +355,17 @@ def main():
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--gpu-memory-utilization", type=float, default=0.65)
-    parser.add_argument("--preview", action="store_true", help="Show the prompt and targets without loading a model")
-    parser.add_argument("--apply-review", action="store_true", help="Apply review.csv without loading a model")
-    parser.add_argument("--export", action="store_true", help="Build evaluation datasets from the reviewed question bank; no model loading")
+    parser.add_argument(
+        "--preview", action="store_true", help="Show the prompt and targets without loading a model"
+    )
+    parser.add_argument(
+        "--apply-review", action="store_true", help="Apply review.csv without loading a model"
+    )
+    parser.add_argument(
+        "--export",
+        action="store_true",
+        help="Build evaluation datasets from the reviewed question bank; no model loading",
+    )
     args = parser.parse_args()
     if args.limit < 0 or args.batch_size < 1 or not 0 < args.gpu_memory_utilization < 1:
         parser.error("Invalid limit, batch size, or GPU memory fraction")
@@ -344,21 +394,51 @@ def main():
     targets, sources = read_targets(args.data_dir)
     order = list(targets)
     random.Random(args.seed).shuffle(order)
-    selected = order[:args.limit] if args.limit else order
+    selected = order[: args.limit] if args.limit else order
     if args.preview:
-        print(json.dumps({"available_targets": len(order), "selected_targets": selected,
-                          "example_prompt": messages(selected[0])}, ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                {
+                    "available_targets": len(order),
+                    "selected_targets": selected,
+                    "example_prompt": messages(selected[0]),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         return
-    sampling = dict(temperature=0.7, top_p=0.8, top_k=20, presence_penalty=1.5,
-                    repetition_penalty=1.0, max_tokens=128)
-    config = dict(model_path=str(Path(args.model_path).resolve()), seed=args.seed, data_sha256=sources,
-                  system_prompt=SYSTEM_PROMPT, few_shots=FEW_SHOTS, meanings=MEANINGS,
-                  target_name_overrides=TARGET_NAMES,
-                  sampling=sampling, enable_thinking=False, vllm_version=version("vllm"),
-                  torch_version=version("torch"), transformers_version=version("transformers"),
-                  engine=dict(dtype="bfloat16", tensor_parallel_size=1, language_model_only=True,
-                              max_model_len=2048, max_num_seqs=args.batch_size, enforce_eager=True,
-                              gpu_memory_utilization=args.gpu_memory_utilization))
+    sampling = dict(
+        temperature=0.7,
+        top_p=0.8,
+        top_k=20,
+        presence_penalty=1.5,
+        repetition_penalty=1.0,
+        max_tokens=128,
+    )
+    config = dict(
+        model_path=str(Path(args.model_path).resolve()),
+        seed=args.seed,
+        data_sha256=sources,
+        system_prompt=SYSTEM_PROMPT,
+        few_shots=FEW_SHOTS,
+        meanings=MEANINGS,
+        target_name_overrides=TARGET_NAMES,
+        sampling=sampling,
+        enable_thinking=False,
+        vllm_version=version("vllm"),
+        torch_version=version("torch"),
+        transformers_version=version("transformers"),
+        engine=dict(
+            dtype="bfloat16",
+            tensor_parallel_size=1,
+            language_model_only=True,
+            max_model_len=2048,
+            max_num_seqs=args.batch_size,
+            enforce_eager=True,
+            gpu_memory_utilization=args.gpu_memory_utilization,
+        ),
+    )
     config = json.loads(json.dumps(config))
     args.output_dir.mkdir(parents=True, exist_ok=True)
     config_path = args.output_dir / "generation_config.json"
@@ -368,18 +448,30 @@ def main():
         raise ValueError("Question bank is missing generation_config.json")
     write_json(config_path, config)
     missing = [target for target in selected if target not in records]
-    print(f"{len(order)} targets; selected {len(selected)}, already saved {len(selected)-len(missing)}, generating {len(missing)}.", flush=True)
+    print(
+        f"{len(order)} targets; selected {len(selected)}, already saved {len(selected) - len(missing)}, generating {len(missing)}.",
+        flush=True,
+    )
     if not missing:
         return
     from vllm import LLM, SamplingParams
 
     llm = LLM(model=config["model_path"], seed=args.seed, **config["engine"])
     for start in range(0, len(missing), args.batch_size):
-        batch = missing[start:start + args.batch_size]
-        params = [SamplingParams(**sampling, seed=(args.seed + int(hashlib.sha256(t.encode()).hexdigest()[:8], 16)) % 2**32)
-                  for t in batch]
-        outputs = llm.chat([messages(t) for t in batch], sampling_params=params,
-                           chat_template_kwargs={"enable_thinking": False}, use_tqdm=False)
+        batch = missing[start : start + args.batch_size]
+        params = [
+            SamplingParams(
+                **sampling,
+                seed=(args.seed + int(hashlib.sha256(t.encode()).hexdigest()[:8], 16)) % 2**32,
+            )
+            for t in batch
+        ]
+        outputs = llm.chat(
+            [messages(t) for t in batch],
+            sampling_params=params,
+            chat_template_kwargs={"enable_thinking": False},
+            use_tqdm=False,
+        )
         for target, result in zip(batch, outputs, strict=True):
             completion = result.outputs[0]
             raw = completion.text.strip()
@@ -396,14 +488,24 @@ def main():
                 question, kind, note, issues = None, None, "", ["invalid_json"]
             if completion.finish_reason != "stop":
                 issues.append("generation_not_finished")
-            records[target] = dict(target=target, source_objects=targets[target],
-                                   question=question, generated_question=question, question_type=kind,
-                                   generated_question_type=kind,
-                                   model_note=note, raw_response=raw, validation_issues=issues,
-                                   status="needs_review" if issues else "pending_review")
+            records[target] = dict(
+                target=target,
+                source_objects=targets[target],
+                question=question,
+                generated_question=question,
+                question_type=kind,
+                generated_question_type=kind,
+                model_note=note,
+                raw_response=raw,
+                validation_issues=issues,
+                status="needs_review" if issues else "pending_review",
+            )
             print(f"{len(records):3d} | {target} | {question} | {issues or 'format OK'}", flush=True)
         save_records(args.output_dir, records)
-    print(f"Saved {len(records)} proposals to {bank_path}; review.csv still needs semantic review.", flush=True)
+    print(
+        f"Saved {len(records)} proposals to {bank_path}; review.csv still needs semantic review.",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

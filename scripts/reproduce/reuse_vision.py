@@ -1,9 +1,4 @@
-"""Share vision-encoder features within evaluation batches and repeated replays.
-
-The generation and batched replay callers still run the original language
-decoder for every question. Reuse preserves input image order and any
-encoder-specific outputs, such as Qwen3-VL's DeepStack tensors.
-"""
+"""Reuse visual features when a batch repeats an image."""
 
 from contextlib import contextmanager
 from functools import wraps
@@ -57,8 +52,11 @@ def deduplicate_vision(wrapper, images):
     """
     model = wrapper.model.model
     model_type = wrapper.model.config.model_type
-    if (model_type not in _SUPPORTED_MODELS or wrapper.model.training
-            or any(not isinstance(image, (str, PathLike)) for image in images)):
+    if (
+        model_type not in _SUPPORTED_MODELS
+        or wrapper.model.training
+        or any(not isinstance(image, (str, PathLike)) for image in images)
+    ):
         yield
         return
 
@@ -93,13 +91,14 @@ def deduplicate_vision(wrapper, images):
                 # offsets. Keep each vision call image-local, including unique paths.
                 keep = first_indices if same_images else range(len(grids))
                 order = inverse if same_images else range(len(grids))
-                features = [original(pixels[i], image_grid_thw[i:i + 1]) for i in keep]
+                features = [original(pixels[i], image_grid_thw[i : i + 1]) for i in keep]
                 return torch.cat([features[i] for i in order])
             if not same_images:
                 return original(pixel_values, image_grid_thw)
 
-            reduced = original(torch.cat([pixels[i] for i in first_indices]),
-                               image_grid_thw[first_indices])
+            reduced = original(
+                torch.cat([pixels[i] for i in first_indices]), image_grid_thw[first_indices]
+            )
             merge_area = model.visual.spatial_merge_size**2
             token_counts = [patch_counts[i] // merge_area for i in first_indices]
 
@@ -115,9 +114,13 @@ def deduplicate_vision(wrapper, images):
     def replace_llava_encoder(original):
         @wraps(original)
         def encode(pixel_values, *args, **kwargs):
-            if (pixel_values.ndim != 4 or len(pixel_values) != len(inverse)
-                    or kwargs.get("image_sizes") is not None or torch.is_grad_enabled()
-                    or not _duplicate_pixels(pixel_values, first_indices, inverse)):
+            if (
+                pixel_values.ndim != 4
+                or len(pixel_values) != len(inverse)
+                or kwargs.get("image_sizes") is not None
+                or torch.is_grad_enabled()
+                or not _duplicate_pixels(pixel_values, first_indices, inverse)
+            ):
                 return original(pixel_values, *args, **kwargs)
             reduced = original(pixel_values[first_indices], *args, **kwargs)
             return type(reduced)(reduced[i] for i in inverse)
@@ -148,8 +151,11 @@ class VisionRepeatCache:
     def __call__(self, image):
         wrapper = self.wrapper
         model_type = wrapper.model.config.model_type
-        if (model_type not in _SUPPORTED_MODELS or wrapper.model.training
-                or not isinstance(image, (str, PathLike))):
+        if (
+            model_type not in _SUPPORTED_MODELS
+            or wrapper.model.training
+            or not isinstance(image, (str, PathLike))
+        ):
             yield
             return
         path = fspath(image)
@@ -173,9 +179,12 @@ class VisionRepeatCache:
                         return original(pixel_values, *args, **kwargs)
                     options = (args, kwargs)
 
-                if (self.pixels is not None and self.call_options == options
-                        and (grid is None or _same_tensor(grid, self.grid))
-                        and _same_tensor(pixel_values, self.pixels)):
+                if (
+                    self.pixels is not None
+                    and self.call_options == options
+                    and (grid is None or _same_tensor(grid, self.grid))
+                    and _same_tensor(pixel_values, self.pixels)
+                ):
                     return self.features
                 self.features = original(pixel_values, *args, **kwargs)
                 self.pixels = pixel_values.clone()

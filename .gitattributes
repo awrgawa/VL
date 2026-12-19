@@ -1,0 +1,10 @@
+# Keep published manifests byte-identical for the split integrity checks.
+/analysis/reference/** -text linguist-generated=true
+/data/questions/** -text
+/data/splits/** -text linguist-generated=true
+*.npz binary
+*.pkl binary
+*.gz binary
+*.py text eol=lf
+*.md text eol=lf
+external/InsLen/** linguist-vendored=true

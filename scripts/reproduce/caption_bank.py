@@ -1,29 +1,42 @@
-"""Prepare caption reproduction splits and cache generated token IDs.
-
-The CLI's --prepare mode writes the MSCOCO and Objects365 image manifest.
-Eligible images have archived LLaVA captions and exclude the earlier pilot.
-The manifest fixes the prompt, generation limit, and disjoint validation and
-test sets. reproduce_caption.py reads the archive for LLaVA and calls
-run_bank to create resumable token JSONL files for the other backbones.
-generate_tokens also serves the POPE and natural false-premise runners.
-"""
+"""Select caption images and cache the generated token IDs for scoring."""
 
 import argparse
+import gzip
+import hashlib
 import json
+import os
 import random
 import time
 from pathlib import Path
 
-from sweep_caption import DATASETS, MODELS, PROJECT_ROOT, _dataset_inputs, build_model, default_model_path
+from sweep_caption import (
+    DATASETS,
+    MODELS,
+    PROJECT_ROOT,
+    _dataset_inputs,
+    build_model,
+    default_model_path,
+)
 
 
 PAPER_PROMPT = "Please describe the image in detail."
-ARCHIVE = PROJECT_ROOT / "results/launches/inslen_layers_24_32_22_20261023"
-PILOT = PROJECT_ROOT / "results/subsets/caption_llava15_s603_v24_t40"
+CAPTION_SPLIT = PROJECT_ROOT / "data/splits/caption_9173.json"
+LLAVA_TOKENS = CAPTION_SPLIT.with_name("llava_caption_ids.json.gz")
+TOKEN_SHA256 = "3d3b3f950edfe65bb13f2c1f56eac31d933d25b7b656484680fba5a329fa1848"
 
 
-def archive(dataset):
-    return ARCHIVE / ("mscoco_seed0" if dataset == "MSCOCO" else "objects365_seed0") / "predictions.jsonl"
+def archived_tokens(manifest, dataset):
+    """Reuse LLaVA's greedy captions only for the exact published task."""
+    reference = json.loads(CAPTION_SPLIT.read_text())
+    if any(manifest[k] != reference[k] for k in ("prompt", "max_new_tokens")):
+        return None
+    original = reference["datasets"][dataset]
+    if any(manifest["datasets"][dataset][k] != original[k] for k in ("validation", "test")):
+        return None
+    raw = LLAVA_TOKENS.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != TOKEN_SHA256:
+        raise ValueError(f"LLaVA token checksum mismatch: {LLAVA_TOKENS}")
+    return json.loads(gzip.decompress(raw))[dataset]
 
 
 def read_jsonl(path):
@@ -32,26 +45,29 @@ def read_jsonl(path):
 
 
 def prepare_manifest(seed, val_images, test_images):
+    """Recreate the seed-0 caption pool and exclude the 64-image pilot."""
     manifest = {"seed": seed, "prompt": PAPER_PROMPT, "max_new_tokens": 512, "datasets": {}}
     for dataset in DATASETS:
         image_dir, rows = _dataset_inputs(dataset)
         by_id = {row["image_id"]: row["image"] for row in rows}
-        previous = json.loads((PILOT / dataset / "split.json").read_text())
-        excluded = {row["image_id"] for partition in previous.values() for row in partition}
-        # All models can use the same sample. The eligible archive was drawn
-        # before detector scoring and contributes IDs, filenames and raw tokens.
-        ids = sorted({row["image_id"] for row in read_jsonl(archive(dataset))} - excluded)
+        pilot = sorted(by_id)
+        random.Random(603).shuffle(pilot)
+        pool = random.Random(0).sample(rows, 5000)
+        ids = sorted({row["image_id"] for row in pool} - set(pilot[:64]))
         if val_images + test_images > len(ids):
             raise ValueError(f"Only {len(ids)} eligible images in {dataset}")
         random.Random(seed).shuffle(ids)
         splits = {}
-        for split, ids_for_split in (("validation", ids[:val_images]),
-                                     ("test", ids[val_images:val_images + test_images])):
+        for split, ids_for_split in (
+            ("validation", ids[:val_images]),
+            ("test", ids[val_images : val_images + test_images]),
+        ):
             splits[split] = [dict(image_id=i, image=by_id[i]) for i in ids_for_split]
             for row in splits[split]:
                 if not (image_dir / row["image"]).is_file():
                     raise FileNotFoundError(image_dir / row["image"])
-        manifest["datasets"][dataset] = {"image_dir": str(image_dir.resolve()), **splits}
+        # Keep the project's data symlinks instead of resolving them to host paths.
+        manifest["datasets"][dataset] = {"image_dir": os.path.relpath(image_dir, PROJECT_ROOT), **splits}
     return manifest
 
 
@@ -82,9 +98,15 @@ def generate_tokens(wrapper, images, questions, max_tokens, *, logits_processor=
         sampling = {"logits_processor": logits_processor} if logits_processor is not None else {}
         with deduplicate_vision(wrapper, images):
             outputs = wrapper.model.generate(
-                **values, do_sample=False, num_beams=1, max_new_tokens=max_tokens,
-                pad_token_id=pad_id, return_dict_in_generate=False,
-                output_hidden_states=False, output_attentions=False, **sampling,
+                **values,
+                do_sample=False,
+                num_beams=1,
+                max_new_tokens=max_tokens,
+                pad_token_id=pad_id,
+                return_dict_in_generate=False,
+                output_hidden_states=False,
+                output_attentions=False,
+                **sampling,
             )
     eos = wrapper.model.generation_config.eos_token_id
     eos_ids = {eos} if isinstance(eos, int) else set(eos or ())
@@ -102,7 +124,7 @@ def run_bank(args, manifest, wrapper=None):
 
     if wrapper is None:
         if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
-            raise SystemExit("Make physical GPU 3 the only visible CUDA device")
+            raise SystemExit("Expose one CUDA device for inference")
         wrapper = build_model(args)
     args.output.mkdir(parents=True, exist_ok=True)
     for dataset, partition in manifest["datasets"].items():
@@ -110,31 +132,41 @@ def run_bank(args, manifest, wrapper=None):
             path = args.output / f"{dataset}_{split}.jsonl"
             rows = partition[split]
             saved = read_jsonl(path) if path.is_file() else []
-            if [row["image_id"] for row in saved] != [row["image_id"] for row in rows[:len(saved)]]:
+            if [row["image_id"] for row in saved] != [row["image_id"] for row in rows[: len(saved)]]:
                 raise ValueError(f"Existing bank does not match {dataset} {split} manifest")
             started = time.monotonic()
             with path.open("a", encoding="utf-8") as handle, attention_backend(wrapper, "sdpa"):
                 start = len(saved)
                 limit = args.batch_size
                 while start < len(rows):
-                    batch = rows[start:start + limit]
-                    images = [str(Path(partition["image_dir"]) / row["image"]) for row in batch]
+                    batch = rows[start : start + limit]
+                    images = [str(PROJECT_ROOT / partition["image_dir"] / row["image"]) for row in batch]
                     try:
-                        tokens = generate_tokens(wrapper, images, [manifest["prompt"]] * len(batch),
-                                                 manifest["max_new_tokens"])
+                        tokens = generate_tokens(
+                            wrapper,
+                            images,
+                            [manifest["prompt"]] * len(batch),
+                            manifest["max_new_tokens"],
+                        )
                     except torch.OutOfMemoryError:
                         if len(batch) == 1:
                             raise
                         limit = max(1, len(batch) // 2)
-                        print(f"{dataset} {split}: retrying row {start + 1} with batch size {limit}", flush=True)
+                        print(
+                            f"{dataset} {split}: retrying row {start + 1} with batch size {limit}",
+                            flush=True,
+                        )
                         continue
                     for row, ids in zip(batch, tokens):
                         handle.write(json.dumps({**row, "generated_token_ids": ids}) + "\n")
                     handle.flush()
                     n = start + len(batch)
                     if start == len(saved) or n % (args.batch_size * 4) == 0 or n == len(rows):
-                        print(f"{args.lvlm} {dataset} {split} {n}/{len(rows)} "
-                              f"in {time.monotonic() - started:.1f}s", flush=True)
+                        print(
+                            f"{args.lvlm} {dataset} {split} {n}/{len(rows)} "
+                            f"in {time.monotonic() - started:.1f}s",
+                            flush=True,
+                        )
                     start = n
     return wrapper
 

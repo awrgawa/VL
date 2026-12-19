@@ -1,13 +1,4 @@
-"""Run the original InsLen caption evaluation for MSCOCO or Objects365.
-
-Select a model wrapper with ``--lvlm`` and optionally pass a local checkpoint
-with ``--model-path``. The CLI loads the dataset YAML, generates captions, and
-scores object mentions with the configured detectors. Per-run outputs include
-predictions, detector scores, and AUROC, AUPR, and FPR at 95% TPR.
-
-The subset reproduction scripts also reuse the dataset loader. The
-false-premise experiments enter through ``scripts/reproduce/run_false_premise.py``.
-"""
+"""Evaluate object mentions in captions with the original InsLen pipeline."""
 
 import os
 import sys
@@ -28,6 +19,7 @@ from PIL import Image
 from tqdm import tqdm
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -78,13 +70,13 @@ def load_chair_evaluator(path):
 def parse_args():
     parser = ArgumentParser()
     parser.add_argument(
-        "--lvlm", type=str, default="llava-1.5-7b-hf",
+        "--lvlm",
+        type=str,
+        default="llava-1.5-7b-hf",
         choices=list(LVLM_MAP.keys()),
     )
     parser.add_argument("--model-path", type=Path, help="Use an explicit local model checkpoint")
-    parser.add_argument(
-        "--dataset", type=str, default="MSCOCO", choices=list(DATASETS.keys())
-    )
+    parser.add_argument("--dataset", type=str, default="MSCOCO", choices=list(DATASETS.keys()))
     parser.add_argument("--inference_temp", type=float, default=0.1)
     parser.add_argument("--sampling_temp", type=float, default=1.0)
     parser.add_argument("--sampling_time", type=int, default=5)
@@ -94,8 +86,12 @@ def parse_args():
     parser.add_argument("--w", type=float, default=0.5)
     parser.add_argument("--scale", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--output_dir", type=Path, default=REPO_ROOT.parents[1] / "results",
-                        help="Root directory for evaluation results")
+    parser.add_argument(
+        "--output_dir",
+        type=Path,
+        default=REPO_ROOT.parents[1] / "results",
+        help="Root directory for evaluation results",
+    )
     return parser.parse_args()
 
 
@@ -221,14 +217,23 @@ def main():
     lvlm = obtain_lvlm(args)
 
     # Accumulators for every score type GL_sim produces (recalled / hallucinated).
-    accumulators = {key: [] for key in (
-        "global_cos_matrix_true", "global_cos_matrix_false",
-        "top_k_cos_matrix_true", "top_k_cos_matrix_false",
-        "calibrated_local_true", "calibrated_local_false",
-        "context_consistency_true", "context_consistency_false",
-        "mean_prob_matrix_true", "mean_prob_matrix_false",
-        "svar_true", "svar_false",
-    )}
+    accumulators = {
+        key: []
+        for key in (
+            "global_cos_matrix_true",
+            "global_cos_matrix_false",
+            "top_k_cos_matrix_true",
+            "top_k_cos_matrix_false",
+            "calibrated_local_true",
+            "calibrated_local_false",
+            "context_consistency_true",
+            "context_consistency_false",
+            "mean_prob_matrix_true",
+            "mean_prob_matrix_false",
+            "svar_true",
+            "svar_false",
+        )
+    }
 
     print(param_dict[args.lvlm])
 
@@ -258,10 +263,19 @@ def main():
         result = lvlm.generate(image, question, entry["image_id"], args)
 
         scores = compute_scores(
-            args, result["vq_hidden_states"], result["answer_hidden_states"],
-            result["output_ids"], result["image_start"], result["image_end"],
-            result["answer_start"], result["tokens"], result["final_ans"], result["img_id"],
-            lvlm, args.evaluator, result["answer_attentions"],
+            args,
+            result["vq_hidden_states"],
+            result["answer_hidden_states"],
+            result["output_ids"],
+            result["image_start"],
+            result["image_end"],
+            result["answer_start"],
+            result["tokens"],
+            result["final_ans"],
+            result["img_id"],
+            lvlm,
+            args.evaluator,
+            result["answer_attentions"],
             **param_dict[args.lvlm],
         )
 
@@ -278,47 +292,93 @@ def main():
                 for key in accumulators
             }
 
-            auroc, aupr, fpr = get_measures(stacked["mean_prob_matrix_true"], stacked["mean_prob_matrix_false"])
-            print(f"{'[Calibration Confidence]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}")
+            auroc, aupr, fpr = get_measures(
+                stacked["mean_prob_matrix_true"], stacked["mean_prob_matrix_false"]
+            )
+            print(
+                f"{'[Calibration Confidence]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}"
+            )
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "Calibration Confidence", auroc, aupr, fpr)
 
-            auroc, aupr, fpr = get_measures(stacked["context_consistency_true"], stacked["context_consistency_false"])
-            print(f"{'[Context Consistency]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}")
-            plot_density(stacked["context_consistency_true"], stacked["context_consistency_false"], run_dir / "figures" / f"density_context_consistency{suffix}.jpeg")
-            np.save(run_dir / "storage" / f"context_consistency_result{suffix}.npy",
-                    {"true_scores": stacked["context_consistency_true"], "false_scores": stacked["context_consistency_false"]})
+            auroc, aupr, fpr = get_measures(
+                stacked["context_consistency_true"], stacked["context_consistency_false"]
+            )
+            print(
+                f"{'[Context Consistency]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}"
+            )
+            plot_density(
+                stacked["context_consistency_true"],
+                stacked["context_consistency_false"],
+                run_dir / "figures" / f"density_context_consistency{suffix}.jpeg",
+            )
+            np.save(
+                run_dir / "storage" / f"context_consistency_result{suffix}.npy",
+                {
+                    "true_scores": stacked["context_consistency_true"],
+                    "false_scores": stacked["context_consistency_false"],
+                },
+            )
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "Context Consistency", auroc, aupr, fpr)
 
-            auroc, aupr, fpr = get_measures(stacked["global_cos_matrix_true"], stacked["global_cos_matrix_false"])
-            print(f"{'[Global Score]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}")
-            np.save(run_dir / "storage" / f"global_score_result{suffix}.npy",
-                    {"true_scores": stacked["global_cos_matrix_true"], "false_scores": stacked["global_cos_matrix_false"]})
+            auroc, aupr, fpr = get_measures(
+                stacked["global_cos_matrix_true"], stacked["global_cos_matrix_false"]
+            )
+            print(
+                f"{'[Global Score]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}"
+            )
+            np.save(
+                run_dir / "storage" / f"global_score_result{suffix}.npy",
+                {
+                    "true_scores": stacked["global_cos_matrix_true"],
+                    "false_scores": stacked["global_cos_matrix_false"],
+                },
+            )
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "Global Score", auroc, aupr, fpr)
 
-            auroc, aupr, fpr = get_measures(stacked["top_k_cos_matrix_true"], stacked["top_k_cos_matrix_false"])
-            print(f"{'[Local Score]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}")
-            np.save(run_dir / "storage" / f"local_score_result{suffix}.npy",
-                    {"true_scores": stacked["top_k_cos_matrix_true"], "false_scores": stacked["top_k_cos_matrix_false"]})
+            auroc, aupr, fpr = get_measures(
+                stacked["top_k_cos_matrix_true"], stacked["top_k_cos_matrix_false"]
+            )
+            print(
+                f"{'[Local Score]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}"
+            )
+            np.save(
+                run_dir / "storage" / f"local_score_result{suffix}.npy",
+                {
+                    "true_scores": stacked["top_k_cos_matrix_true"],
+                    "false_scores": stacked["top_k_cos_matrix_false"],
+                },
+            )
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "Local Score", auroc, aupr, fpr)
 
             auroc, aupr, fpr = get_measures(
-                stacked["calibrated_local_true"], stacked["calibrated_local_false"])
-            print(f"{'[Calibrated Local]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}")
-            np.save(run_dir / "storage" / f"calibrated_local_result{suffix}.npy",
-                    {"true_scores": stacked["calibrated_local_true"],
-                     "false_scores": stacked["calibrated_local_false"]})
+                stacked["calibrated_local_true"], stacked["calibrated_local_false"]
+            )
+            print(
+                f"{'[Calibrated Local]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}"
+            )
+            np.save(
+                run_dir / "storage" / f"calibrated_local_result{suffix}.npy",
+                {
+                    "true_scores": stacked["calibrated_local_true"],
+                    "false_scores": stacked["calibrated_local_false"],
+                },
+            )
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "calibrated local", auroc, aupr, fpr)
 
             auroc, aupr, fpr = get_measures(
-                args.w * stacked["global_cos_matrix_true"] + (1 - args.w) * stacked["top_k_cos_matrix_true"],
-                args.w * stacked["global_cos_matrix_false"] + (1 - args.w) * stacked["top_k_cos_matrix_false"],
+                args.w * stacked["global_cos_matrix_true"]
+                + (1 - args.w) * stacked["top_k_cos_matrix_true"],
+                args.w * stacked["global_cos_matrix_false"]
+                + (1 - args.w) * stacked["top_k_cos_matrix_false"],
             )
-            print(f"{'[GLSIM]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}")
+            print(
+                f"{'[GLSIM]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}"
+            )
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "GLSIM", auroc, aupr, fpr)
 
@@ -327,14 +387,18 @@ def main():
                 (1 - w) * stacked["calibrated_local_true"] + w * stacked["context_consistency_true"],
                 (1 - w) * stacked["calibrated_local_false"] + w * stacked["context_consistency_false"],
             )
-            print(f"{'[Instruction Lens Score]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}")
+            print(
+                f"{'[Instruction Lens Score]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}"
+            )
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "Instruction Lens Score", auroc, aupr, fpr)
 
             auroc, aupr, fpr = get_measures(stacked["svar_true"], stacked["svar_false"])
             print(f"{'[SVAR]':<26} AUROC: {auroc:>9.4f} | AUPR: {aupr:>9.4f} | FPR@95% TPR: {fpr:>9.4f}")
-            np.save(run_dir / "storage" / f"svar_result{suffix}.npy",
-                    {"true_scores": stacked["svar_true"], "false_scores": stacked["svar_false"]})
+            np.save(
+                run_dir / "storage" / f"svar_result{suffix}.npy",
+                {"true_scores": stacked["svar_true"], "false_scores": stacked["svar_false"]},
+            )
             if (i + 1) == len(coco_gt):
                 _write_metric_row(metric_file, "SVAR", auroc, aupr, fpr)
 

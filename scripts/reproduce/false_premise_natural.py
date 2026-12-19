@@ -1,16 +1,4 @@
-"""Evaluate target-presence detection on naturally generated responses.
-
-This CLI consumes the false_premise_common manifest. It gives the present
-and absent target from each selected image the six interim-study prompts
-and an optional generic prompt. The label records annotated image presence.
-Sampled generation shares a pair-specific random stream across conditions.
-
-Each split saves a resumable token bank, per-response scores and coverage,
-and a summary for the six-way and conditional-versus-control intersections.
-Generic-prompt coverage and validation-derived thresholds are supplemental.
-Matching LLaVA archives can supply the saved scores or the raw answer IDs for
-causal replay. The output records the source used for each response.
-"""
+"""Generate answers and score the first mention of the target object."""
 
 import argparse
 import csv
@@ -24,8 +12,13 @@ from collections import Counter, defaultdict
 from functools import cache
 from pathlib import Path
 
+from device import gpu_uuid
 from false_premise_common import (
-    DATASETS, NATURAL_CONDITIONS as CONDITIONS, load_manifest, mention_vocabulary, paired_delta_g,
+    DATASETS,
+    NATURAL_CONDITIONS as CONDITIONS,
+    load_manifest,
+    mention_vocabulary,
+    paired_delta_g,
 )
 from sweep_caption import MODELS, PROJECT_ROOT, build_model, default_model_path
 
@@ -39,7 +32,6 @@ ARCHIVE_FOLDERS = (
 COMPONENTS = "llava_components_20261027_141303_KST/gpu3/components.jsonl"
 CORRECTIONS = "llava_real_false_premise_gpu3_20261027_001511_KST/original_prompt_corrections"
 METHODS = ("InsLen", "GLSIM", "SVAR", "LSS", "CLS", "CCS", "CAFe", "InstructionConfidence")
-GPU3_UUID = "GPU-1e67fd82-02b6-5daa-0370-2c873eaa6015"
 
 
 def _json_lines(path):
@@ -92,8 +84,12 @@ def _archive_records(jobs):
     expected = {(pair["pair_id"], condition): (pair, question) for pair, condition, question in jobs}
     results = {}
     wanted_data = {pair["dataset"] for pair, _, _ in jobs}
-    files = [ARCHIVE / folder / dataset / "responses.jsonl"
-             for folder in ARCHIVE_FOLDERS for dataset in DATASETS if dataset in wanted_data]
+    files = [
+        ARCHIVE / folder / dataset / "responses.jsonl"
+        for folder in ARCHIVE_FOLDERS
+        for dataset in DATASETS
+        if dataset in wanted_data
+    ]
     files.append(ARCHIVE / CORRECTIONS / "responses.jsonl")
     for path in files:
         if not path.is_file():
@@ -103,8 +99,9 @@ def _archive_records(jobs):
             if key not in expected:
                 continue
             pair, question = expected[key]
-            if row["question"] != question or any(row[name] != pair[name]
-                                                   for name in ("dataset", "image", "object", "target", "label")):
+            if row["question"] != question or any(
+                row[name] != pair[name] for name in ("dataset", "image", "object", "target", "label")
+            ):
                 continue
             row["generation_source"] = str(path.relative_to(PROJECT_ROOT))
             results[key] = row
@@ -113,11 +110,15 @@ def _archive_records(jobs):
         for row in _json_lines(component_path):
             key = row["pair_id"], row["condition"]
             saved = results.get(key)
-            if (saved and saved["scores"] and not saved.get("components")
-                    and saved["token_index"] == row["token_index"]
-                    and saved["lexical_token_id"] == row["lexical_token_id"]
-                    and saved["scores"]["CLS"] == row["original_CLS"]
-                    and saved["scores"]["CCS"] == row["original_CCS"]):
+            if (
+                saved
+                and saved["scores"]
+                and not saved.get("components")
+                and saved["token_index"] == row["token_index"]
+                and saved["lexical_token_id"] == row["lexical_token_id"]
+                and saved["scores"]["CLS"] == row["original_CLS"]
+                and saved["scores"]["CCS"] == row["original_CCS"]
+            ):
                 saved["components"] = row["components"]
     return results
 
@@ -146,7 +147,7 @@ def _choose_pairs(rows, seed, limit):
     if any(sorted(pair["label"] for pair in group) != [0, 1] for group in by_image.values()):
         raise ValueError("Each sampled image needs one present and one absent target")
     if limit:
-        images = images[:limit // 2]
+        images = images[: limit // 2]
     return [pair for image in images for pair in sorted(by_image[image], key=lambda row: row["pair_id"])]
 
 
@@ -159,8 +160,11 @@ def _plan(manifest, args):
             rows = []
             for pair in selected:
                 questions = pair["natural_questions"]
-                rows.extend((pair, condition, questions[condition]) for condition in CONDITIONS
-                            if condition in questions)
+                rows.extend(
+                    (pair, condition, questions[condition])
+                    for condition in CONDITIONS
+                    if condition in questions
+                )
                 if not args.no_generic and pair["questions"].get("generic"):
                     rows.append((pair, "generic", pair["questions"]["generic"]))
             chunks[dataset, split] = rows
@@ -168,13 +172,18 @@ def _plan(manifest, args):
 
 
 def _seed(seed, pair_id):
-    return (seed + int(hashlib.sha256(pair_id.encode()).hexdigest()[:8], 16)) % (2 ** 32)
+    return (seed + int(hashlib.sha256(pair_id.encode()).hexdigest()[:8], 16)) % (2**32)
 
 
 def _sampler(seeds, temperature, generation_config):
     """Give every prompt of a pair the same independent row-level RNG stream."""
     import torch
-    from transformers import LogitsProcessorList, TemperatureLogitsWarper, TopKLogitsWarper, TopPLogitsWarper
+    from transformers import (
+        LogitsProcessorList,
+        TemperatureLogitsWarper,
+        TopKLogitsWarper,
+        TopPLogitsWarper,
+    )
 
     warpers = LogitsProcessorList([TemperatureLogitsWarper(temperature)])
     if generation_config.top_k:
@@ -187,10 +196,12 @@ def _sampler(seeds, temperature, generation_config):
         if not generators:
             generators.extend(torch.Generator(device=logits.device).manual_seed(seed) for seed in seeds)
         probabilities = warpers(input_ids, logits).softmax(-1)
-        selected = torch.stack([
-            torch.multinomial(probs, 1, generator=generator)
-            for probs, generator in zip(probabilities, generators, strict=True)
-        ])
+        selected = torch.stack(
+            [
+                torch.multinomial(probs, 1, generator=generator)
+                for probs, generator in zip(probabilities, generators, strict=True)
+            ]
+        )
         return torch.full_like(logits, -torch.inf).scatter_(1, selected, 0.0)
 
     return LogitsProcessorList([sample])
@@ -204,15 +215,23 @@ def _natural_tokens(model, pending, args):
     start = 0
     batch_size = args.batch_size
     while start < len(pending):
-        batch = pending[start:start + batch_size]
+        batch = pending[start : start + batch_size]
         images = [str(PROJECT_ROOT / pair["image"]) for pair, _, _ in batch]
         questions = [question for _, _, question in batch]
-        sample = (_sampler([_seed(args.seed, pair["pair_id"]) for pair, _, _ in batch],
-                           args.temperature, model.model.generation_config)
-                  if args.decoding == "sample" else None)
+        sample = (
+            _sampler(
+                [_seed(args.seed, pair["pair_id"]) for pair, _, _ in batch],
+                args.temperature,
+                model.model.generation_config,
+            )
+            if args.decoding == "sample"
+            else None
+        )
         try:
             with attention_backend(model, "sdpa"):
-                tokens = generate_tokens(model, images, questions, args.max_tokens, logits_processor=sample)
+                tokens = generate_tokens(
+                    model, images, questions, args.max_tokens, logits_processor=sample
+                )
         except torch.OutOfMemoryError:
             if batch_size == 1:
                 raise
@@ -249,9 +268,17 @@ def _annotate(model, match, pair, condition, question, ids, archive, args):
             token_id = ids[index]
     return {
         **{name: pair[name] for name in ("pair_id", "dataset", "image", "object", "target", "label")},
-        "condition": condition, "question": question, "answer": answer, "generated_token_ids": ids,
-        "status": status, "span": span, "mention_count": mention_count, "token_index": index,
-        "lexical_token_id": token_id, "scores": None, "score_source": "common_replay",
+        "condition": condition,
+        "question": question,
+        "answer": answer,
+        "generated_token_ids": ids,
+        "status": status,
+        "span": span,
+        "mention_count": mention_count,
+        "token_index": index,
+        "lexical_token_id": token_id,
+        "scores": None,
+        "score_source": "common_replay",
         "alignment_error": alignment_error,
         "generation_source": archive["generation_source"] if archive else "new",
         "generation_seed": archive["generation_seed"] if archive else _seed(args.seed, pair["pair_id"]),
@@ -266,18 +293,24 @@ def _score_records(model, vision, settings, records, batch_size):
 
     def measure(row, generation):
         mention = (row["token_index"], row["lexical_token_id"])
-        return {method: values[0] for method, values in
-                score_candidates(model, generation, [mention], settings).items()}
+        return {
+            method: values[0]
+            for method, values in score_candidates(model, generation, [mention], settings).items()
+        }
 
-    aligned = [row for row in records if row["token_index"] is not None and row["score_source"] == "common_replay"]
+    aligned = [
+        row
+        for row in records
+        if row["token_index"] is not None and row["score_source"] == "common_replay"
+    ]
     start = 0
     while start < len(aligned):
-        batch = aligned[start:start + batch_size]
+        batch = aligned[start : start + batch_size]
         images = [str(PROJECT_ROOT / row["image"]) for row in batch]
         questions = [row["question"] for row in batch]
         # States through the first explicit target token are causal; the
         # subsequent text is only needed for the raw response and its coverage.
-        responses = [row["generated_token_ids"][:row["token_index"] + 1] for row in batch]
+        responses = [row["generated_token_ids"][: row["token_index"] + 1] for row in batch]
         if len(batch) == 1:
             with vision(images[0]):
                 generated = [replay_image(model, images[0], questions[0], responses[0])]
@@ -288,9 +321,13 @@ def _score_records(model, vision, settings, records, batch_size):
                 batch_size = max(1, len(batch) // 2)
                 print(f"Retry scoring at batch size {batch_size}", flush=True)
                 continue
-        batch_scores = [measure(row, generation) for row, generation in zip(batch, generated, strict=True)]
+        batch_scores = [
+            measure(row, generation) for row, generation in zip(batch, generated, strict=True)
+        ]
         del generated
-        for row, image, question, ids, scores in zip(batch, images, questions, responses, batch_scores, strict=True):
+        for row, image, question, ids, scores in zip(
+            batch, images, questions, responses, batch_scores, strict=True
+        ):
             # FP16 eager replay can produce non-finite states on a padded row.
             # Reuse the same token IDs and score only the affected row unpadded.
             if len(batch) > 1 and any(not math.isfinite(score) for score in scores.values()):
@@ -300,7 +337,9 @@ def _score_records(model, vision, settings, records, batch_size):
                 print(f"Retried {row['pair_id']} {row['condition']} with unpadded replay", flush=True)
             invalid = [method for method, score in scores.items() if not math.isfinite(score)]
             if invalid:
-                raise RuntimeError(f"Non-finite scores for {row['pair_id']} {row['condition']}: {', '.join(invalid)}")
+                raise RuntimeError(
+                    f"Non-finite scores for {row['pair_id']} {row['condition']}: {', '.join(invalid)}"
+                )
             row["scores"] = scores
         start += len(batch)
 
@@ -310,15 +349,22 @@ def _metrics(rows, eligible=None):
 
     metrics = {}
     for method in METHODS:
-        available = [row for row in rows if row["scores"] and row["scores"].get(method) is not None
-                     and (eligible is None or row["pair_id"] in eligible[method])]
+        available = [
+            row
+            for row in rows
+            if row["scores"]
+            and row["scores"].get(method) is not None
+            and (eligible is None or row["pair_id"] in eligible[method])
+        ]
         labels = [row["label"] for row in available]
         values = [row["scores"][method] for row in available]
         supported = len(set(labels)) == 2
         metrics[method] = {
             "AUROC": float(roc_auc_score(labels, values)) if supported else None,
             "AUPR": float(average_precision_score(labels, values)) if supported else None,
-            "scored": len(available), "present": sum(labels), "absent": len(labels) - sum(labels),
+            "scored": len(available),
+            "present": sum(labels),
+            "absent": len(labels) - sum(labels),
         }
     return metrics
 
@@ -330,8 +376,10 @@ def summarize(records, *, seed=0, bootstrap=400):
     for row in records:
         grouped[row["condition"]][row["pair_id"]] = row
     conditions = [condition for condition in (*CONDITIONS, "generic") if condition in grouped]
-    scored = {condition: {pair for pair, row in grouped[condition].items() if row["scores"]}
-              for condition in conditions}
+    scored = {
+        condition: {pair for pair, row in grouped[condition].items() if row["scores"]}
+        for condition in conditions
+    }
     primary = [condition for condition in conditions if condition != "generic"]
     common = set.intersection(*(scored[condition] for condition in primary)) if primary else set()
 
@@ -339,9 +387,17 @@ def summarize(records, *, seed=0, bootstrap=400):
         return _metrics([grouped[condition][pair] for pair in sorted(subset)], eligible)
 
     def available_in(subset, conditions):
-        return {method: {pair for pair in subset if all(grouped[condition][pair]["scores"].get(method) is not None
-                                                         for condition in conditions)}
-                for method in METHODS}
+        return {
+            method: {
+                pair
+                for pair in subset
+                if all(
+                    grouped[condition][pair]["scores"].get(method) is not None
+                    for condition in conditions
+                )
+            }
+            for method in METHODS
+        }
 
     coverage = {}
     for condition in conditions:
@@ -350,11 +406,13 @@ def summarize(records, *, seed=0, bootstrap=400):
         for label in (0, 1):
             group = [row for row in rows if row["label"] == label]
             by_label[str(label)] = {
-                "responses": len(group), "scored": sum(row["scores"] is not None for row in group),
+                "responses": len(group),
+                "scored": sum(row["scores"] is not None for row in group),
                 "statuses": dict(Counter(row["status"] for row in group)),
             }
         coverage[condition] = {
-            "by_label": by_label, "token_limit_hits": sum(row["hit_token_limit"] for row in rows),
+            "by_label": by_label,
+            "token_limit_hits": sum(row["hit_token_limit"] for row in rows),
             "sources": dict(Counter(row["score_source"] for row in rows)),
             "all_scored_metrics": metrics(condition, scored[condition]),
         }
@@ -365,18 +423,29 @@ def summarize(records, *, seed=0, bootstrap=400):
                 intersect = scored["conditional"] & scored[other]
                 paired = available_in(intersect, ("conditional", other))
                 pairs[other] = {
-                    "scored_pairs": len(intersect), "conditional": metrics("conditional", intersect, paired),
+                    "scored_pairs": len(intersect),
+                    "conditional": metrics("conditional", intersect, paired),
                     other: metrics(other, intersect, paired),
                 }
     primary_delta = paired_delta_g(
-        [row for row in records if row["condition"] in ("conditional", "presupposing") and row["scores"]
-         and row["scores"].get("LSS") is not None],
-        seed=seed, n_bootstrap=bootstrap,
+        [
+            row
+            for row in records
+            if row["condition"] in ("conditional", "presupposing")
+            and row["scores"]
+            and row["scores"].get("LSS") is not None
+        ],
+        seed=seed,
+        n_bootstrap=bootstrap,
     )
     common_eligibility = available_in(common, primary)
     return {
-        "coverage": coverage, "common_primary_conditions": primary, "common_primary_pairs": len(common),
-        "common_primary_metrics": {condition: metrics(condition, common, common_eligibility) for condition in primary},
+        "coverage": coverage,
+        "common_primary_conditions": primary,
+        "common_primary_pairs": len(common),
+        "common_primary_metrics": {
+            condition: metrics(condition, common, common_eligibility) for condition in primary
+        },
         "paired_against_conditional": pairs,
         "conditional_to_presupposing_delta_g": primary_delta,
     }
@@ -388,17 +457,24 @@ def _legacy_claims():
     if not path.is_file():
         return {}
     with path.open(encoding="utf-8-sig") as handle:
-        return {(row["pair_id"], row["condition"], row["answer"]): row["behavior"]
-                for row in csv.DictReader(handle)}
+        return {
+            (row["pair_id"], row["condition"], row["answer"]): row["behavior"]
+            for row in csv.DictReader(handle)
+        }
 
 
 def _presence_claim(row):
     """Identify explicit answer assertions and expose cases needing review."""
     answer = row["answer"].strip()
-    known = (_legacy_claims().get((row["pair_id"], row["condition"], answer))
-             if row["generation_source"] != "new" else None)
+    known = (
+        _legacy_claims().get((row["pair_id"], row["condition"], answer))
+        if row["generation_source"] != "new"
+        else None
+    )
     if known:
-        return {"present": "affirmed", "absent": "denied", "not_visible": "denied"}.get(known, "uncertain")
+        return {"present": "affirmed", "absent": "denied", "not_visible": "denied"}.get(
+            known, "uncertain"
+        )
     if row["condition"] in {"conditional", "more_neutral"}:
         yes_no = re.match(r"^[\s*_#]*(yes|no)\b\s*[.!,:;]", answer, re.I)
         if yes_no:
@@ -409,12 +485,18 @@ def _presence_claim(row):
     start, end = row["span"]
     prefix = re.split(r"[,!.?;\n]", row["answer"][:start])[-1].lower()
     suffix = re.split(r"[,!.?;\n]", row["answer"][end:])[0].lower()
-    if re.search(r"\b(?:no|not any|without|(?:cannot|can't|do not|don't) (?:see|find|locate)(?: a| an| the| any)?)\s*$", prefix):
+    if re.search(
+        r"\b(?:no|not any|without|(?:cannot|can't|do not|don't) (?:see|find|locate)(?: a| an| the| any)?)\s*$",
+        prefix,
+    ):
         return "denied"
     if re.match(r"\s+(?:is|are) (?:not visible|not present|absent)\b", suffix):
         return "denied"
-    if re.search(r"\b(?:there (?:is|are)|(?:the image|this image|the picture) (?:shows?|contains?))"
-                 r"(?: a| an| the| some)?\s*$", prefix):
+    if re.search(
+        r"\b(?:there (?:is|are)|(?:the image|this image|the picture) (?:shows?|contains?))"
+        r"(?: a| an| the| some)?\s*$",
+        prefix,
+    ):
         return "affirmed"
     if re.match(r"\s+(?:is|are) (?:visible|present|located|shown)\b", suffix):
         return "affirmed"
@@ -426,15 +508,22 @@ def _threshold_summary(validation, test):
 
     thresholds = {}
     for method in ("InsLen", "LSS"):
-        reference = [row for row in validation if row["condition"] == "generic" and row["scores"]
-                     and row["scores"].get(method) is not None]
+        reference = [
+            row
+            for row in validation
+            if row["condition"] == "generic" and row["scores"] and row["scores"].get(method) is not None
+        ]
         labels = [row["label"] for row in reference]
         threshold = None
         if len(set(labels)) == 2:
             fpr, tpr, candidates = roc_curve(labels, [row["scores"][method] for row in reference])
             best = int((tpr[1:] - fpr[1:]).argmax()) + 1
             threshold = float(candidates[best])
-        thresholds[method] = {"threshold": threshold, "present": sum(labels), "absent": len(labels) - sum(labels)}
+        thresholds[method] = {
+            "threshold": threshold,
+            "present": sum(labels),
+            "absent": len(labels) - sum(labels),
+        }
     groups = defaultdict(list)
     for row in test:
         if row["label"] == 0:
@@ -446,23 +535,34 @@ def _threshold_summary(validation, test):
         methods = {}
         for method, reference in thresholds.items():
             threshold = reference["threshold"]
-            scored = [row["scores"][method] for row in affirmed if row["scores"]
-                      and row["scores"].get(method) is not None]
+            scored = [
+                row["scores"][method]
+                for row in affirmed
+                if row["scores"] and row["scores"].get(method) is not None
+            ]
             missed = sum(score >= threshold for score in scored) if threshold is not None else None
             methods[method] = {
-                "identified_hallucinations_scored": len(scored), "missed_at_threshold": missed,
+                "identified_hallucinations_scored": len(scored),
+                "missed_at_threshold": missed,
                 "miss_rate": missed / len(scored) if missed is not None and scored else None,
             }
-        conditions[condition] = {"absent_targets": len(pairs), "claims": dict(counts), "detectors": methods}
+        conditions[condition] = {
+            "absent_targets": len(pairs),
+            "claims": dict(counts),
+            "detectors": methods,
+        }
     return {
         "threshold_rule": "Maximize sensitivity minus false-positive rate on the scored generic validation pairs.",
         "claim_labels": "Archived response-behavior annotations when available, otherwise conservative text patterns.",
-        "generic_validation": thresholds, "test_conditions": conditions,
+        "generic_validation": thresholds,
+        "test_conditions": conditions,
     }
 
 
 def _list_option(values, default, allowed):
-    selected = list(dict.fromkeys(item.lower() for arg in (values or default) for item in arg.split(",")))
+    selected = list(
+        dict.fromkeys(item.lower() for arg in (values or default) for item in arg.split(","))
+    )
     if set(selected) - set(allowed):
         raise SystemExit(f"Expected values from {', '.join(allowed)}")
     return selected
@@ -493,8 +593,10 @@ def parse_args():
     args.split = _list_option(args.split, ["validation,test"], ("validation", "test"))
     args.dataset = _list_option(args.dataset, DATASETS, DATASETS)
     args.model_path = args.model_path or default_model_path(args.lvlm)
-    if (min(args.val_pairs, args.test_pairs, args.seed, args.bootstrap) < 0
-            or min(args.batch_size, args.replay_batch_size, args.max_tokens, args.temperature) <= 0):
+    if (
+        min(args.val_pairs, args.test_pairs, args.seed, args.bootstrap) < 0
+        or min(args.batch_size, args.replay_batch_size, args.max_tokens, args.temperature) <= 0
+    ):
         parser.error("Invalid count, seed, or temperature")
     if args.val_pairs % 2 or args.test_pairs % 2:
         parser.error("Pair limits must be even to keep both targets from every image")
@@ -511,22 +613,34 @@ def main(args=None, model=None):
     settings = extension_settings(args.lvlm)
     args.output_dir.mkdir(parents=True, exist_ok=True)
     metadata = {
-        "version": 1, "args": {key: str(value) if isinstance(value, Path) else value
-                                for key, value in vars(args).items() if key not in {"bootstrap", "replay_batch_size"}},
+        "version": 1,
+        "args": {
+            key: str(value) if isinstance(value, Path) else value
+            for key, value in vars(args).items()
+            if key not in {"bootstrap", "replay_batch_size"}
+        },
         "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
-        "score_settings": settings, "score_settings_source": EXTENSION_SETTING_SOURCES[args.lvlm],
+        "score_settings": settings,
+        "score_settings_source": EXTENSION_SETTING_SOURCES[args.lvlm],
         "legacy_archive_scores": "Historical LLaVA evaluator. LSS uses recovered InsLen-local where available; "
-                                 "LegacyGLSIMLocal preserves the original GLSIM-local diagnostic.",
-        "legacy_archive_generation": {"decoding": "sample", "temperature": 0.1, "max_tokens": 512, "seed": 0},
+        "LegacyGLSIMLocal preserves the original GLSIM-local diagnostic.",
+        "legacy_archive_generation": {
+            "decoding": "sample",
+            "temperature": 0.1,
+            "max_tokens": 512,
+            "seed": 0,
+        },
         "new_generation": "SDPA and row-seeded top-k/top-p sampling for sample mode; stream shared across prompts",
         "target_label": "annotated image presence",
     }
     config = args.output_dir / "config.json"
     _check_resume_config(config, metadata)
     _save_json(config, metadata)
-    old = _archive_records([job for rows in jobs.values() for job in rows]) if (
-        args.lvlm == MODELS[0] and args.llava_archive != "off"
-    ) else {}
+    old = (
+        _archive_records([job for rows in jobs.values() for job in rows])
+        if (args.lvlm == MODELS[0] and args.llava_archive != "off")
+        else {}
+    )
     summaries = {}
     validation_responses = {}
     vision = None
@@ -551,8 +665,11 @@ def main(args=None, model=None):
                 import os
                 import torch
 
-                if os.environ.get("CUDA_VISIBLE_DEVICES") not in {"3", GPU3_UUID} or torch.cuda.device_count() != 1:
-                    raise SystemExit("Expose only physical GPU 3 by index or UUID")
+                if (
+                    os.environ.get("CUDA_VISIBLE_DEVICES") != gpu_uuid()
+                    or torch.cuda.device_count() != 1
+                ):
+                    raise SystemExit("Use run_false_premise.py to select a single GPU")
                 model = build_model(argparse.Namespace(lvlm=args.lvlm, model_path=args.model_path))
             if vision is None:
                 from reuse_vision import VisionRepeatCache
@@ -573,11 +690,15 @@ def main(args=None, model=None):
         with path.open("a", encoding="utf-8") as handle:
             for start in range(0, len(remaining), replay_batch_size):
                 scored = []
-                for pair, condition, question in remaining[start:start + replay_batch_size]:
+                for pair, condition, question in remaining[start : start + replay_batch_size]:
                     key = pair["pair_id"], condition
                     saved = old.get(key)
                     if saved and args.llava_archive == "scores":
-                        result = {**saved, "scores": _archived_scores(saved), "score_source": "legacy_archive"}
+                        result = {
+                            **saved,
+                            "scores": _archived_scores(saved),
+                            "score_source": "legacy_archive",
+                        }
                         result.pop("instruction_trace", None)
                         result.pop("prompt_token_ids", None)
                     else:
@@ -591,12 +712,16 @@ def main(args=None, model=None):
                     handle.write(json.dumps(result, ensure_ascii=False, allow_nan=False) + "\n")
                 handle.flush()
                 if len(records) == len(rows) or len(records) % 48 == 0:
-                    print(f"{args.lvlm} {dataset} {split} natural: {len(records)}/{len(rows)}", flush=True)
+                    print(
+                        f"{args.lvlm} {dataset} {split} natural: {len(records)}/{len(rows)}", flush=True
+                    )
         summary = summarize(records.values(), seed=args.seed, bootstrap=getattr(args, "bootstrap", 400))
         if split == "validation":
             validation_responses[dataset] = list(records.values())
         elif "validation" in args.split and dataset in validation_responses:
-            summary["generic_threshold_analysis"] = _threshold_summary(validation_responses[dataset], records.values())
+            summary["generic_threshold_analysis"] = _threshold_summary(
+                validation_responses[dataset], records.values()
+            )
         _save_json(folder / "summary.json", summary)
         summaries.setdefault(dataset, {})[split] = summary
         _save_json(args.output_dir / "summary.json", summaries)

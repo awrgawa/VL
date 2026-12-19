@@ -1,0 +1,360 @@
+{
+  "version": 1,
+  "manifest_sha256": "c002ecf4573770f5d1787a3365753e9f61d4c69bbc3b97ff741b157feb88995e",
+  "cohorts": {
+    "pope": {
+      "9173": 200,
+      "9174": 148
+    },
+    "objects365": {
+      "9173": 242,
+      "9174": 1000
+    },
+    "mscoco": {
+      "9173": 248,
+      "9174": 1000,
+      "fresh": 1000
+    }
+  },
+  "prompts": [
+    "conditional",
+    "more_neutral",
+    "presupposing",
+    "find_only",
+    "false_premise_2",
+    "real_false_premise"
+  ],
+  "generic": "Describe the visible objects in the image.",
+  "settings": {
+    "QwenVL3": {
+      "InsLen": {
+        "detector": "InsLen",
+        "image_layer": 35,
+        "response_layer": 35,
+        "instruction_layer": 35,
+        "k": 16,
+        "context_num": 4,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.4,
+        "image_scale": 1.0,
+        "instruction_scale": 0.1
+      },
+      "GLSIM": {
+        "detector": "GLSIM",
+        "image_layer": 36,
+        "response_layer": 34,
+        "k": 16,
+        "scale": 0.1,
+        "weight": 0.7,
+        "global_prompt_layer": 36,
+        "global_response_layer": 34,
+        "state_source": "emitted",
+        "lens_norm": false,
+        "geometry_norm": false,
+        "image_scale": 1.0
+      },
+      "SVAR": {
+        "detector": "SVAR",
+        "layers": [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ]
+      },
+      "LSS": {
+        "detector": "InsLen",
+        "image_layer": 35,
+        "response_layer": 35,
+        "instruction_layer": 35,
+        "k": 16,
+        "context_num": 4,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.4,
+        "image_scale": 1.0,
+        "instruction_scale": 0.1,
+        "diagnostic_component": "Local"
+      },
+      "CLS": {
+        "detector": "InsLen",
+        "image_layer": 35,
+        "response_layer": 35,
+        "instruction_layer": 35,
+        "k": 16,
+        "context_num": 4,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.4,
+        "image_scale": 1.0,
+        "instruction_scale": 0.1,
+        "diagnostic_component": "CLS"
+      },
+      "CCS": {
+        "detector": "InsLen",
+        "image_layer": 35,
+        "response_layer": 35,
+        "instruction_layer": 35,
+        "k": 16,
+        "context_num": 4,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.4,
+        "image_scale": 1.0,
+        "instruction_scale": 0.1,
+        "diagnostic_component": "CCS"
+      },
+      "CAFe": {
+        "detector": "InsLen",
+        "image_layer": 35,
+        "response_layer": 35,
+        "instruction_layer": 35,
+        "k": 16,
+        "context_num": 4,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.4,
+        "image_scale": 1.0,
+        "instruction_scale": 0.1,
+        "diagnostic_component": "CAFe"
+      },
+      "InstructionConfidence": {
+        "detector": "InsLen",
+        "image_layer": 35,
+        "response_layer": 35,
+        "instruction_layer": 35,
+        "k": 16,
+        "context_num": 4,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.4,
+        "image_scale": 1.0,
+        "instruction_scale": 0.1,
+        "diagnostic_component": "confidence"
+      }
+    },
+    "llava-1.5-7b-hf": {
+      "InsLen": {
+        "detector": "InsLen",
+        "image_layer": 24,
+        "response_layer": 32,
+        "instruction_layer": 22,
+        "k": 32,
+        "context_num": 4,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.6
+      },
+      "GLSIM": {
+        "detector": "GLSIM",
+        "image_layer": 32,
+        "response_layer": 31,
+        "k": 32,
+        "scale": 0.1,
+        "weight": 0.5
+      },
+      "SVAR": {
+        "detector": "SVAR",
+        "layers": [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ]
+      },
+      "LSS": {
+        "detector": "InsLen",
+        "image_layer": 24,
+        "response_layer": 32,
+        "instruction_layer": 22,
+        "k": 32,
+        "context_num": 4,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.6,
+        "diagnostic_component": "Local"
+      },
+      "CLS": {
+        "detector": "InsLen",
+        "image_layer": 24,
+        "response_layer": 32,
+        "instruction_layer": 22,
+        "k": 32,
+        "context_num": 4,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.6,
+        "diagnostic_component": "CLS"
+      },
+      "CCS": {
+        "detector": "InsLen",
+        "image_layer": 24,
+        "response_layer": 32,
+        "instruction_layer": 22,
+        "k": 32,
+        "context_num": 4,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.6,
+        "diagnostic_component": "CCS"
+      },
+      "CAFe": {
+        "detector": "InsLen",
+        "image_layer": 24,
+        "response_layer": 32,
+        "instruction_layer": 22,
+        "k": 32,
+        "context_num": 4,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.6,
+        "diagnostic_component": "CAFe"
+      },
+      "InstructionConfidence": {
+        "detector": "InsLen",
+        "image_layer": 24,
+        "response_layer": 32,
+        "instruction_layer": 22,
+        "k": 32,
+        "context_num": 4,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.6,
+        "diagnostic_component": "confidence"
+      }
+    },
+    "llava-one-version1.5": {
+      "InsLen": {
+        "detector": "InsLen",
+        "image_layer": 36,
+        "response_layer": 34,
+        "instruction_layer": -1,
+        "k": 16,
+        "context_num": 5,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.6
+      },
+      "GLSIM": {
+        "detector": "GLSIM",
+        "image_layer": 36,
+        "response_layer": 34,
+        "k": 16,
+        "scale": 0.1,
+        "weight": 0.5
+      },
+      "SVAR": {
+        "detector": "SVAR",
+        "layers": [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ]
+      },
+      "LSS": {
+        "detector": "InsLen",
+        "image_layer": 36,
+        "response_layer": 34,
+        "instruction_layer": -1,
+        "k": 16,
+        "context_num": 5,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.6,
+        "diagnostic_component": "Local"
+      },
+      "CLS": {
+        "detector": "InsLen",
+        "image_layer": 36,
+        "response_layer": 34,
+        "instruction_layer": -1,
+        "k": 16,
+        "context_num": 5,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.6,
+        "diagnostic_component": "CLS"
+      },
+      "CCS": {
+        "detector": "InsLen",
+        "image_layer": 36,
+        "response_layer": 34,
+        "instruction_layer": -1,
+        "k": 16,
+        "context_num": 5,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.6,
+        "diagnostic_component": "CCS"
+      },
+      "CAFe": {
+        "detector": "InsLen",
+        "image_layer": 36,
+        "response_layer": 34,
+        "instruction_layer": -1,
+        "k": 16,
+        "context_num": 5,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.6,
+        "diagnostic_component": "CAFe"
+      },
+      "InstructionConfidence": {
+        "detector": "InsLen",
+        "image_layer": 36,
+        "response_layer": 34,
+        "instruction_layer": -1,
+        "k": 16,
+        "context_num": 5,
+        "scale": 0.1,
+        "bias": 2,
+        "weight": 0.6,
+        "diagnostic_component": "confidence"
+      }
+    }
+  },
+  "modes": [
+    "fixed",
+    "natural"
+  ],
+  "batch": 12,
+  "expected_per_mode": 46056,
+  "V1": "w*LSS*generic_CAFe + (1-w)*context_consistency*generic_mean",
+  "V2": "LSS*generic_CAFe",
+  "target": "first target token, actual lexical ID per response",
+  "comparison": "Six prompt AUROCs, minimum and neutral. Fresh MSCOCO reported separately.",
+  "tuning": false,
+  "bootstrap": 2000
+}

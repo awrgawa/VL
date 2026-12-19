@@ -1,4 +1,5 @@
-import time
+"""Compute InsLen, GLSim and attention scores for object mentions."""
+
 from dataclasses import dataclass
 
 import numpy as np
@@ -76,15 +77,15 @@ class WordState:
     """
 
     token: int
-    w: torch.Tensor                       # max question prob for this token
-    detected_embeddings: torch.Tensor     # answer_hidden_states[toke_idx - 1]
+    w: torch.Tensor  # max question prob for this token
+    detected_embeddings: torch.Tensor  # answer_hidden_states[toke_idx - 1]
     detected_embeddings_norm: torch.Tensor
-    global_cos_matrix: torch.Tensor       # Global detector raw score (GLSIM family)
-    top_k_cos_matrix: torch.Tensor        # Top-k / Local detector raw score (GLSIM family)
-    ils_top_k_cos_matrix: torch.Tensor    # Top-k / Local detector raw score (ILS family, decoupled)
-    mean_context_prob: torch.Tensor       # context-family shared probability
-    weighed_diff: torch.Tensor            # context-family shared difference
-    svar: torch.Tensor                    # SVAR detector raw score
+    global_cos_matrix: torch.Tensor  # Global detector raw score (GLSIM family)
+    top_k_cos_matrix: torch.Tensor  # Top-k / Local detector raw score (GLSIM family)
+    ils_top_k_cos_matrix: torch.Tensor  # Top-k / Local detector raw score (ILS family, decoupled)
+    mean_context_prob: torch.Tensor  # context-family shared probability
+    weighed_diff: torch.Tensor  # context-family shared difference
+    svar: torch.Tensor  # SVAR detector raw score
 
 
 # ---------------------------------------------------------------------------
@@ -92,6 +93,7 @@ class WordState:
 # needed) and returns the score tensor for one word; the dispatcher appends it
 # to the matching "*_true" / "*_false" matrix.
 # ---------------------------------------------------------------------------
+
 
 def score_global(state):
     """Global alignment between the final instruction embedding and the word."""
@@ -127,6 +129,7 @@ def score_svar(state):
 # lm_head helpers (kept tiny to avoid recomputing logits per detector).
 # ---------------------------------------------------------------------------
 
+
 def _lm_head_probs(model, hidden, temperature):
     """Run lm_head on ``hidden`` and return softmax-over-vocab probabilities."""
     with torch.inference_mode():
@@ -138,9 +141,9 @@ def _lm_head_raw(model, hidden, temperature, image_start, image_end):
     """lm_head probabilities restricted to the image region, shaped for top-k."""
     with torch.inference_mode():
         logits = model.model.lm_head(hidden).detach().cpu().float()
-    probs = (temperature * logits).softmax(dim=-1)           # [1, seq, vocab]
-    probs = probs.unsqueeze(0)[:, :, image_start:image_end + 1]  # [1, 1, img_len, vocab]
-    probs = probs.numpy().transpose(3, 0, 2, 1).max(axis=3)   # [vocab, 1, img_len]
+    probs = (temperature * logits).softmax(dim=-1)  # [1, seq, vocab]
+    probs = probs.unsqueeze(0)[:, :, image_start : image_end + 1]  # [1, 1, img_len, vocab]
+    probs = probs.numpy().transpose(3, 0, 2, 1).max(axis=3)  # [vocab, 1, img_len]
     return probs
 
 
@@ -150,11 +153,10 @@ def _top_k_cos(token, detected_norm, image_embeddings, softmax_probs_raw, k, num
     top_k_indices = np.argsort(token_prob, axis=1)[:, -k:]
     top_k_embeddings = F.normalize(
         image_embeddings[torch.arange(num_layers).unsqueeze(1), top_k_indices, :],
-        p=2, dim=-1,
+        p=2,
+        dim=-1,
     )
-    cos_sim_k = torch.einsum(
-        "id,jkd->ijk", detected_norm.unsqueeze(0), top_k_embeddings
-    )
+    cos_sim_k = torch.einsum("id,jkd->ijk", detected_norm.unsqueeze(0), top_k_embeddings)
     return cos_sim_k.mean(dim=-1)
 
 
@@ -162,10 +164,11 @@ def _top_k_cos(token, detected_norm, image_embeddings, softmax_probs_raw, k, num
 # Per-word shared computation.
 # ---------------------------------------------------------------------------
 
+
 def _build_word_state(
     *,
     token,
-    softmax_probs_question,           # ILS instruction probs (w + context prob)
+    softmax_probs_question,  # ILS instruction probs (w + context prob)
     glsim_softmax_probs_raw,
     ils_softmax_probs_raw,
     output_ids_rs,
@@ -210,20 +213,26 @@ def _build_word_state(
 
     # ---- GLSIM top_k (Local) ----
     glsim_top_k = _top_k_cos(
-        token, detected_embeddings_norm[glsim_text_layer],
-        glsim_image_embeddings, glsim_softmax_probs_raw, k, num_layers,
+        token,
+        detected_embeddings_norm[glsim_text_layer],
+        glsim_image_embeddings,
+        glsim_softmax_probs_raw,
+        k,
+        num_layers,
     )
 
     # ---- ILS top_k (Local), decoupled layers ----
     ils_top_k = _top_k_cos(
-        token, detected_embeddings_norm[ils_text_layer],
-        ils_image_embeddings, ils_softmax_probs_raw, k, num_layers,
+        token,
+        detected_embeddings_norm[ils_text_layer],
+        ils_image_embeddings,
+        ils_softmax_probs_raw,
+        k,
+        num_layers,
     )
 
     # ---- Context block (ILS family: ils instruction + ils text) ----
-    context_probs, context_index = torch.topk(
-        softmax_probs_question[:, token], dim=0, k=context_num
-    )
+    context_probs, context_index = torch.topk(softmax_probs_question[:, token], dim=0, k=context_num)
     context_embeddings = ils_question_embeddings[:, context_index, :].mean(dim=1)
 
     detected_embedding = detected_embeddings[ils_text_layer]
@@ -237,9 +246,7 @@ def _build_word_state(
     if answer_attention == []:
         svar = torch.Tensor([0])
     else:
-        svar = compute_svar(
-            answer_attention[toke_idx - 1], image_start, image_end, layer_list
-        )
+        svar = compute_svar(answer_attention[toke_idx - 1], image_start, image_end, layer_list)
         torch.cuda.synchronize()
 
     return WordState(
@@ -319,16 +326,22 @@ def compute_scores(
 
     temperature = scale
     # GLSIM-family embeddings / logits.
-    glsim_image_embeddings = vq_hidden_states[glsim_image_layer, 0, image_start:image_end + 1].unsqueeze(0)
+    glsim_image_embeddings = vq_hidden_states[
+        glsim_image_layer, 0, image_start : image_end + 1
+    ].unsqueeze(0)
     glsim_question_final_embeddings = vq_hidden_states[glsim_text_layer, 0, -1, :].unsqueeze(0)
-    glsim_softmax_probs_raw = _lm_head_raw(model, vq_hidden_states[glsim_image_layer], temperature, image_start, image_end)
+    glsim_softmax_probs_raw = _lm_head_raw(
+        model, vq_hidden_states[glsim_image_layer], temperature, image_start, image_end
+    )
 
     # ILS-family embeddings / logits (decoupled layers).
-    ils_image_embeddings = vq_hidden_states[ils_image_layer, 0, image_start:image_end + 1].unsqueeze(0)
-    ils_question_embeddings = vq_hidden_states[ils_instruction_layer, 0, image_end + 1:, :].unsqueeze(0)
-    ils_softmax_probs_raw = _lm_head_raw(model, vq_hidden_states[ils_image_layer], temperature, image_start, image_end)
+    ils_image_embeddings = vq_hidden_states[ils_image_layer, 0, image_start : image_end + 1].unsqueeze(0)
+    ils_question_embeddings = vq_hidden_states[ils_instruction_layer, 0, image_end + 1 :, :].unsqueeze(0)
+    ils_softmax_probs_raw = _lm_head_raw(
+        model, vq_hidden_states[ils_image_layer], temperature, image_start, image_end
+    )
     ils_softmax_probs_question = _lm_head_probs(
-        model, vq_hidden_states[ils_instruction_layer, 0, image_end + 1:], temperature
+        model, vq_hidden_states[ils_instruction_layer, 0, image_end + 1 :], temperature
     )
 
     output_ids_rs = output_ids[answer_start:]
@@ -336,12 +349,18 @@ def compute_scores(
 
     # One list per score type, split into recalled / hallucinated.
     matrices = {
-        "global_cos_matrix_true": [], "global_cos_matrix_false": [],
-        "top_k_cos_matrix_true": [], "top_k_cos_matrix_false": [],
-        "calibrated_local_true": [], "calibrated_local_false": [],
-        "context_consistency_true": [], "context_consistency_false": [],
-        "mean_prob_matrix_true": [], "mean_prob_matrix_false": [],
-        "svar_true": [], "svar_false": [],
+        "global_cos_matrix_true": [],
+        "global_cos_matrix_false": [],
+        "top_k_cos_matrix_true": [],
+        "top_k_cos_matrix_false": [],
+        "calibrated_local_true": [],
+        "calibrated_local_false": [],
+        "context_consistency_true": [],
+        "context_consistency_false": [],
+        "mean_prob_matrix_true": [],
+        "mean_prob_matrix_false": [],
+        "svar_true": [],
+        "svar_false": [],
     }
 
     with torch.no_grad():

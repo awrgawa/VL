@@ -1,6 +1,9 @@
+"""Calculate ranking metrics and decision thresholds for the evaluators."""
+
 import numpy as np
-import sklearn as sk
 from sklearn.metrics import roc_auc_score, average_precision_score
+
+
 def stable_cumsum(arr, rtol=1e-05, atol=1e-08):
     """Use high precision for cumsum and check that final value matches sum
     Parameters
@@ -15,24 +18,27 @@ def stable_cumsum(arr, rtol=1e-05, atol=1e-08):
     out = np.cumsum(arr, dtype=np.float64)
     expected = np.sum(arr, dtype=np.float64)
     if not np.allclose(out[-1], expected, rtol=rtol, atol=atol):
-        raise RuntimeError('cumsum was found to be unstable: '
-                           'its last element does not correspond to sum')
+        raise RuntimeError(
+            "cumsum was found to be unstable: its last element does not correspond to sum"
+        )
     return out
+
 
 def fpr_and_fdr_at_recall(y_true, y_score, recall_level=0.95, pos_label=None):
     classes = np.unique(y_true)
-    if (pos_label is None and
-            not (np.array_equal(classes, [0, 1]) or
-                     np.array_equal(classes, [-1, 1]) or
-                     np.array_equal(classes, [0]) or
-                     np.array_equal(classes, [-1]) or
-                     np.array_equal(classes, [1]))):
+    if pos_label is None and not (
+        np.array_equal(classes, [0, 1])
+        or np.array_equal(classes, [-1, 1])
+        or np.array_equal(classes, [0])
+        or np.array_equal(classes, [-1])
+        or np.array_equal(classes, [1])
+    ):
         raise ValueError("Data is not binary and pos_label is not specified")
     elif pos_label is None:
-        pos_label = 1.
+        pos_label = 1.0
 
     # make y_true a boolean vector
-    y_true = (y_true == pos_label)
+    y_true = y_true == pos_label
 
     # sort scores and corresponding truth values
     desc_score_indices = np.argsort(y_score, kind="mergesort")[::-1]
@@ -47,19 +53,24 @@ def fpr_and_fdr_at_recall(y_true, y_score, recall_level=0.95, pos_label=None):
 
     # accumulate the true positives with decreasing threshold
     tps = stable_cumsum(y_true)[threshold_idxs]
-    fps = 1 + threshold_idxs - tps      # add one because of zero-based indexing
+    fps = 1 + threshold_idxs - tps  # add one because of zero-based indexing
 
     thresholds = y_score[threshold_idxs]
 
     recall = tps / tps[-1]
 
     last_ind = tps.searchsorted(tps[-1])
-    sl = slice(last_ind, None, -1)      # [last_ind::-1]
-    recall, fps, tps, thresholds = np.r_[recall[sl], 1], np.r_[fps[sl], 0], np.r_[tps[sl], 0], thresholds[sl]
+    sl = slice(last_ind, None, -1)  # [last_ind::-1]
+    recall, fps, tps, thresholds = (
+        np.r_[recall[sl], 1],
+        np.r_[fps[sl], 0],
+        np.r_[tps[sl], 0],
+        thresholds[sl],
+    )
 
     cutoff = np.argmin(np.abs(recall - recall_level))
 
-    return fps[cutoff] / (np.sum(np.logical_not(y_true)))   # , fps[cutoff]/(fps[cutoff] + tps[cutoff])
+    return fps[cutoff] / (np.sum(np.logical_not(y_true)))  # , fps[cutoff]/(fps[cutoff] + tps[cutoff])
 
 
 def get_measures(_pos, _neg, recall_level=0.95):
@@ -67,7 +78,7 @@ def get_measures(_pos, _neg, recall_level=0.95):
     neg = np.array(_neg[:]).reshape((-1, 1))
     examples = np.squeeze(np.vstack((pos, neg)))
     labels = np.zeros(len(examples), dtype=np.int32)
-    labels[:len(pos)] += 1
+    labels[: len(pos)] += 1
 
     auroc = roc_auc_score(labels, examples)
     aupr = average_precision_score(labels, examples)
@@ -75,16 +86,19 @@ def get_measures(_pos, _neg, recall_level=0.95):
 
     return auroc, aupr, fpr
 
+
 from sklearn.metrics import f1_score, accuracy_score
-def find_best_threshold(true_scores, false_scores, metric='f1'):
+
+
+def find_best_threshold(true_scores, false_scores, metric="f1"):
     """
     找到最佳阈值，使得 F1 或 Accuracy 最大。
-    
+
     Args:
         true_scores (list or array): 正样本的置信度
         false_scores (list or array): 负样本的置信度
         metric (str): 'f1' 或 'acc'
-    
+
     Returns:
         best_threshold, best_f1, best_acc
     """
@@ -100,17 +114,17 @@ def find_best_threshold(true_scores, false_scores, metric='f1'):
     # 可选：加入 min-1 和 max+1 保证覆盖极端情况
     thresholds = np.concatenate([[thresholds.min() - 1], thresholds, [thresholds.max() + 1]])
 
-    best_score      = -1
-    best_threshold  = None
-    best_f1         = None
-    best_acc        = None
+    best_score = -1
+    best_threshold = None
+    best_f1 = None
+    best_acc = None
 
     for th in thresholds:
         preds = (all_scores >= th).astype(int)
         f1 = f1_score(labels, preds)
         acc = accuracy_score(labels, preds)
 
-        if metric == 'f1':
+        if metric == "f1":
             current_score = f1
         else:
             current_score = acc

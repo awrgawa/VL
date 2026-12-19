@@ -1,4 +1,4 @@
-"""Prepare available evaluation subsets in data/; skip datasets that are not ready."""
+"""Prepare image links and annotations for MSCOCO, Objects365 and POPE."""
 
 import argparse
 import json
@@ -34,7 +34,6 @@ def prepare_dataset(project, benchmark, root, coco):
     required_dirs = {
         "MSCOCO": (root / "val2014", root / "annotations"),
         "Objects365": (root / "val/images",),
-        "CLEVR": (root / "images/val",),
         "POPE": (coco / "val2014",) if coco is not None else (),
     }
     for folder in required_dirs[benchmark]:
@@ -50,9 +49,6 @@ def prepare_dataset(project, benchmark, root, coco):
         image_dirs[folder] = set(sources)
         links.update({folder / name: source for name, source in sources.items()})
 
-    def add_json(path, content):
-        files[path] = json.dumps(content, ensure_ascii=False) + "\n"
-
     if benchmark == "MSCOCO":
         links[data / "mscoco/val2014"] = root / "val2014"
         links[data / "mscoco/annotations"] = root / "annotations"
@@ -65,7 +61,9 @@ def prepare_dataset(project, benchmark, root, coco):
             if len(sources) != SAMPLE_SIZE:
                 raise ValueError("MSCOCO selection contains duplicate images")
             add_images(folder / "images", sources)
-            files[folder / "coco_ground_truth.json"] = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
+            files[folder / "coco_ground_truth.json"] = "".join(
+                json.dumps(r, ensure_ascii=False) + "\n" for r in records
+            )
             summaries.append(f"MSCOCO seed {seed}: {len(records)} images")
 
     if benchmark == "Objects365":
@@ -87,24 +85,6 @@ def prepare_dataset(project, benchmark, root, coco):
             raise ValueError(f"Missing {len(missing)} Objects365 images; first: {min(missing)}")
         add_images(refined / "val_refined/images", sources)
         summaries.append(f"Objects365: {len(records)} images, one fixed set")
-
-    if benchmark == "CLEVR":
-        questions = read_json(root / "questions/CLEVR_val_questions.json")
-        scenes = read_json(root / "scenes/CLEVR_val_scenes.json")
-        scene_by_image = {s["image_filename"]: s for s in scenes["scenes"]}
-        question_types = {q["program"][-1]["function"] for q in questions["questions"]}
-        for seed in SEEDS:
-            selected = random.Random(seed).sample(questions["questions"], SAMPLE_SIZE)
-            if len({q["question_index"] for q in selected}) != SAMPLE_SIZE:
-                raise ValueError("CLEVR selection contains duplicate question IDs")
-            if {q["program"][-1]["function"] for q in selected} != question_types:
-                raise ValueError(f"CLEVR seed {seed} does not cover every question type")
-            folder = data / "clevr" / f"seed_{seed}"
-            names = sorted({q["image_filename"] for q in selected})
-            add_images(folder / "images", {name: root / "images/val" / name for name in names})
-            add_json(folder / "questions.json", {"info": questions["info"], "questions": selected})
-            add_json(folder / "scenes.json", {"info": scenes["info"], "scenes": [scene_by_image[name] for name in names]})
-            summaries.append(f"CLEVR seed {seed}: {len(selected)} questions, {len(names)} images")
 
     pope_files = set()
     if benchmark == "POPE":
@@ -128,8 +108,9 @@ def prepare_dataset(project, benchmark, root, coco):
         while parent != project:
             directories.add(parent)
             parent = parent.parent
-    legacy_dirs = {folder for folder in (data / "clevr", data / "pope/images")
-                   if folder in directories and folder.is_symlink()}
+    legacy_dirs = {
+        folder for folder in (data / "pope/images") if folder in directories and folder.is_symlink()
+    }
 
     def under_legacy_link(path):
         return any(folder in path.parents for folder in legacy_dirs)
@@ -149,7 +130,11 @@ def prepare_dataset(project, benchmark, root, coco):
         if under_legacy_link(destination):
             continue
         if destination.exists() and not destination.is_symlink():
-            if destination not in pope_files or not destination.is_file() or destination.read_bytes() != source.read_bytes():
+            if (
+                destination not in pope_files
+                or not destination.is_file()
+                or destination.read_bytes() != source.read_bytes()
+            ):
                 raise ValueError(f"Refusing to replace an existing file or directory: {destination}")
     for destination in files:
         if under_legacy_link(destination):
@@ -187,31 +172,34 @@ def prepare_dataset(project, benchmark, root, coco):
     return summaries
 
 
-def prepare_data(project, coco, objects365, clevr, pope):
-    prepared = False
-    for benchmark, root in (("MSCOCO", coco), ("Objects365", objects365), ("CLEVR", clevr), ("POPE", pope)):
-        try:
-            summaries = prepare_dataset(project, benchmark, root, coco)
-        except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
-            print(f"[skip] {benchmark}: {exc}")
-            continue
-        print("\n".join(summaries))
-        prepared = True
-    if prepared:
-        print(f"Prepared available evaluation data in: {project / 'data'}")
-    else:
-        print("No datasets prepared.")
+def prepare_data(project, coco, objects365, pope):
+    requested = {"MSCOCO": coco, "Objects365": objects365, "POPE": pope}
+    if not any(requested.values()):
+        raise ValueError("Provide at least one dataset root. Use --help for the directory layout.")
+    for benchmark, root in requested.items():
+        if root is not None:
+            print("\n".join(prepare_dataset(project, benchmark, root, coco)))
+    print(f"Prepared evaluation data in {project / 'data'}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mscoco-root", type=Path, help="COCO 2014 directory containing val2014/ and annotations/")
-    parser.add_argument("--objects365-root", type=Path, help="Objects365 v2 directory containing val/images/")
-    parser.add_argument("--clevr-root", type=Path, help="CLEVR_v1.0 directory containing questions/, scenes/, and images/")
-    parser.add_argument("--pope-root", type=Path, help="Directory containing the three coco_pope_*.json files; images come from COCO")
+    parser.add_argument(
+        "--mscoco-root", type=Path, help="COCO 2014 directory containing val2014/ and annotations/"
+    )
+    parser.add_argument(
+        "--objects365-root", type=Path, help="Objects365 v2 directory containing val/images/"
+    )
+    parser.add_argument(
+        "--pope-root",
+        type=Path,
+        help="Directory containing the three coco_pope_*.json files; images come from COCO",
+    )
     args = parser.parse_args()
-    roots = [path.expanduser().resolve() if path is not None else None
-             for path in (args.mscoco_root, args.objects365_root, args.clevr_root, args.pope_root)]
+    roots = [
+        path.expanduser().resolve() if path is not None else None
+        for path in (args.mscoco_root, args.objects365_root, args.pope_root)
+    ]
     try:
         prepare_data(Path(__file__).resolve().parents[2], *roots)
     except (OSError, ValueError, KeyError) as exc:

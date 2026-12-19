@@ -1,22 +1,4 @@
-"""Replay Find, FP2 and wording controls with the same fixed affirmative answer.
-
-Use the expansion manifest's test pairs, including datasets of unequal size.
-The original Conditional and Where scores can come from the same model's
-completed teacher run in --base-dir. Missing datasets are scored here. No
-weight selection or validation data is needed for these fixed comparisons.
-
-Find-only and FP2 are copied verbatim from the natural generation study.
-Please-find matches the word count of Where. Two FP2 variants replace the
-second object name with a pronoun, with or without a final "located". The
-longer variant matches FP2's word count for single-word targets. These are
-wording comparisons, with residual lexical and token-length differences.
-
-The original teacher scorer writes recoverable new rows to replay_scores.jsonl.
-After matching all image, prompt, label, response and token fields, the runner
-atomically publishes test_scores.jsonl in manifest task order and metrics.json.
-Re-run the same command to resume. --preflight-only works before the reference
-run has started and does not load model weights or write output.
-"""
+"""Score fixed answers under Find, Repeated and control questions."""
 
 import argparse
 import fcntl
@@ -28,18 +10,30 @@ from collections import Counter
 from pathlib import Path
 
 from false_premise_common import paired_delta_g
-from false_premise_natural import GPU3_UUID
+from device import gpu_uuid
 from false_premise_teacher import (
-    METRICS, by_condition, indexed_tasks, prefix_stats, read_saved, score_split,
-    target_spans, task_key,
+    METRICS,
+    by_condition,
+    indexed_tasks,
+    prefix_stats,
+    read_saved,
+    score_split,
+    target_spans,
+    task_key,
 )
 from sweep_caption import MODELS, build_model, default_model_path
-from sweep_pope import write_report
+from report_io import write_report
 
 
 REFERENCES = ("conditional", "presupposing")
-CONDITIONS = (*REFERENCES, "find_only", "false_premise_2", "please_find",
-              "find_where_pronoun", "find_where_located")
+CONDITIONS = (
+    *REFERENCES,
+    "find_only",
+    "false_premise_2",
+    "please_find",
+    "find_where_pronoun",
+    "find_where_located",
+)
 CONTRASTS = {
     "primary": REFERENCES,
     "conditional_to_find": ("conditional", "find_only"),
@@ -75,8 +69,11 @@ def questions(pair):
 
 def make_tasks(manifest, datasets):
     """Retain the teacher runner's image, pair and question validation."""
-    validation = {Path(row["image"]).name for ds in manifest["datasets"].values()
-                  for row in ds.get("validation", [])}
+    validation = {
+        Path(row["image"]).name
+        for ds in manifest["datasets"].values()
+        for row in ds.get("validation", [])
+    }
     selected = {}
     for ds in datasets:
         rows = manifest["datasets"][ds]["test"]
@@ -113,8 +110,11 @@ def reference_rows(folder, config, tasks):
     for key in ("model", "model_path", "settings", "score_unit", "positive_label"):
         if config[key] != base[key]:
             raise ValueError(f"Incompatible reference {key} in {folder}")
-    expected = {task_key(t): t for t in tasks
-                if t["dataset"] in base["datasets"] and t["condition"] in REFERENCES}
+    expected = {
+        task_key(t): t
+        for t in tasks
+        if t["dataset"] in base["datasets"] and t["condition"] in REFERENCES
+    }
     if not expected:
         return {}
     found = {}
@@ -168,8 +168,11 @@ def token_lengths(rows):
         }
         matched = [key for key in ids if differences[key] == 0]
         counts = Counter(differences.values())
-        result[name] = {"paired_pairs": len(ids), "equal_length_pairs": len(matched),
-                        "second_minus_first_counts": {str(k): counts[k] for k in sorted(counts)}}
+        result[name] = {
+            "paired_pairs": len(ids),
+            "equal_length_pairs": len(matched),
+            "second_minus_first_counts": {str(k): counts[k] for k in sorted(counts)},
+        }
         if name in {"where_to_please_find", "located_to_fp2"} and matched:
             subset = [index[k, c] for k in matched for c in (a, b)]
             result[name]["equal_length_scores"] = by_condition(subset, (a, b))
@@ -185,8 +188,9 @@ def summarize(rows, datasets, seed, bootstrap):
             "by_condition": by_condition(part, CONDITIONS),
             "instruction_token_lengths": token_lengths(part),
             "contrasts": {
-                name: paired_delta_g(part, conditional=a, presupposing=b,
-                                     seed=seed, n_bootstrap=bootstrap)
+                name: paired_delta_g(
+                    part, conditional=a, presupposing=b, seed=seed, n_bootstrap=bootstrap
+                )
                 for name, (a, b) in CONTRASTS.items()
             },
         }
@@ -218,19 +222,31 @@ def run(args, wrapper=None):
 
     contents = args.manifest.read_bytes()
     manifest = json.loads(contents)
-    datasets = (list(dict.fromkeys(d.strip().lower() for item in args.dataset for d in item.split(",")))
-                if args.dataset else list(manifest["datasets"]))
+    datasets = (
+        list(dict.fromkeys(d.strip().lower() for item in args.dataset for d in item.split(",")))
+        if args.dataset
+        else list(manifest["datasets"])
+    )
     tasks = make_tasks(manifest, datasets)
     settings = extension_settings(args.lvlm)
     config = {
-        "model": args.lvlm, "model_path": str(args.model_path.resolve()),
-        "manifest_sha256": hashlib.sha256(contents).hexdigest(), "manifest": str(args.manifest.resolve()),
+        "model": args.lvlm,
+        "model_path": str(args.model_path.resolve()),
+        "manifest_sha256": hashlib.sha256(contents).hexdigest(),
+        "manifest": str(args.manifest.resolve()),
         "base_dir": str(args.base_dir.resolve()) if args.base_dir else None,
-        "settings": settings, "settings_source": EXTENSION_SETTING_SOURCES[args.lvlm],
-        "datasets": datasets, "conditions": list(CONDITIONS), "rows": {"test": len(tasks)},
+        "settings": settings,
+        "settings_source": EXTENSION_SETTING_SOURCES[args.lvlm],
+        "datasets": datasets,
+        "conditions": list(CONDITIONS),
+        "rows": {"test": len(tasks)},
         "test_rows_by_dataset": dict(Counter(t["dataset"] for t in tasks)),
-        "questions_sha256": hashlib.sha256(json.dumps([t["question"] for t in tasks]).encode()).hexdigest(),
-        "seed": args.seed, "bootstrap": args.bootstrap, "batch_size": args.batch_size,
+        "questions_sha256": hashlib.sha256(
+            json.dumps([t["question"] for t in tasks]).encode()
+        ).hexdigest(),
+        "seed": args.seed,
+        "bootstrap": args.bootstrap,
+        "batch_size": args.batch_size,
         "image_prefix_cache": args.image_prefix_cache,
         "score_unit": "first target token in the fixed affirmative response",
         "positive_label": "target present in ground truth",
@@ -266,10 +282,15 @@ def run(args, wrapper=None):
             if wrapper is None:
                 import torch
 
-                if os.environ.get("CUDA_VISIBLE_DEVICES") != GPU3_UUID or torch.cuda.device_count() != 1:
-                    raise SystemExit(f"Set CUDA_VISIBLE_DEVICES={GPU3_UUID} for physical GPU 3")
+                if (
+                    os.environ.get("CUDA_VISIBLE_DEVICES") != gpu_uuid()
+                    or torch.cuda.device_count() != 1
+                ):
+                    raise SystemExit(f"Set CUDA_VISIBLE_DEVICES={gpu_uuid()} for the selected GPU")
                 wrapper = build_model(args)
-            replay = score_split(wrapper, todo, settings, progress, args.batch_size, args.image_prefix_cache)
+            replay = score_split(
+                wrapper, todo, settings, progress, args.batch_size, args.image_prefix_cache
+            )
         rows = merge_rows(tasks, base, replay)
         tmp = scores.with_suffix(".tmp")
         with tmp.open("w", encoding="utf-8") as handle:

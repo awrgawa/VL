@@ -1,16 +1,4 @@
-"""Shared S1 and S2 scoring rules from Section 8 of the Sitamo report.
-
-The caller replays each scoring instruction once for its image and supplies
-the actual first aligned token IDs from the original answers. S1 passes a
-separate scoring prompt. S2 uses the original prompt and a position count
-that ends at the predictor of the first occurrence of the object name.
-Top-m contexts are saved as compact means so the caller can discard the
-prompt replay immediately and reuse the factors across multiple answers.
-
-All three scores retain the original local similarity. Conf also retains the
-original context similarity, whereas Full compares the original response
-state to the new scoring context. Only Full needs a new context distance.
-"""
+"""Compute confidence, context similarity and their scoring combinations."""
 
 from contextlib import contextmanager
 from functools import wraps
@@ -35,15 +23,16 @@ def factors(wrapper, generated, config, ids, stop=None):
     if config.get("instruction_text_only", False):
         raise ValueError("S1/S2 positions refer to the entire post-image instruction")
     layer = config["instruction_layer"]
-    states = generated.prompt[layer][generated.image_end + 1:]
+    states = generated.prompt[layer][generated.image_end + 1 :]
     if not len(states) or (stop is not None and not 0 < stop <= len(states)):
         raise ValueError(f"Invalid prefix length {stop} for {len(states)} positions")
     norm = config.get("norm", False)
     lens_norm = config.get("lens_norm", norm)
     geometry_norm = config.get("geometry_norm", norm)
     normalized = states
-    if (lens_norm or geometry_norm) and layer % len(generated.prompt) != len(generated.prompt)-1:
+    if (lens_norm or geometry_norm) and layer % len(generated.prompt) != len(generated.prompt) - 1:
         from sweep_common import _final_norm
+
         normalized = _final_norm(wrapper)(states)
     head = wrapper.model.get_output_embeddings()
     scale = config.get("instruction_scale", config["scale"])
@@ -64,7 +53,7 @@ def response_state(generated, config, index):
     """Gather only the aligned answer representation for the frozen detector."""
     hidden, _ = generated.state(index, config.get("state_source", "predictor"))
     layer = config["response_layer"]
-    if config.get("geometry_norm", config.get("norm", False)) and layer % len(hidden) != len(hidden)-1:
+    if config.get("geometry_norm", config.get("norm", False)) and layer % len(hidden) != len(hidden) - 1:
         raise ValueError("The frozen response geometry uses unmodified intermediate layers")
     # Copy even when the source already has float32 precision, so retaining
     # one vector never keeps the complete response replay alive.
@@ -113,9 +102,13 @@ def _grouped_forward(attn):
     @wraps(original)
     def forward(hidden_states, cu_seqlens, rotary_pos_emb=None, position_embeddings=None, **kwargs):
         length = len(hidden_states)
-        if (length - int(rice) <= 2048 or len(cu_seqlens) != 2 or attn.training
-                or position_embeddings is None
-                or (not rice and attn.config._attn_implementation != "eager")):
+        if (
+            length - int(rice) <= 2048
+            or len(cu_seqlens) != 2
+            or attn.training
+            or position_embeddings is None
+            or (not rice and attn.config._attn_implementation != "eager")
+        ):
             return original(hidden_states, cu_seqlens, rotary_pos_emb, position_embeddings, **kwargs)
 
         qkv = attn.qkv(hidden_states).view(length, 3, attn.num_heads, -1)
@@ -123,7 +116,7 @@ def _grouped_forward(attn):
         q, k = module.apply_rotary_pos_emb_vision(q, k, *position_embeddings)
         groups = []
         for start in range(0, attn.num_heads, 2):
-            qg, kg, vg = (x[:, start:start+2].transpose(0, 1) for x in (q, k, v))
+            qg, kg, vg = (x[:, start : start + 2].transpose(0, 1) for x in (q, k, v))
             if rice:
                 weights = (qg @ kg.transpose(1, 2)) / sqrt(attn.head_dim)
                 weights = weights.softmax(-1, dtype=torch.float32).to(qg.dtype)
@@ -131,8 +124,14 @@ def _grouped_forward(attn):
                 del weights
             else:
                 result = module.eager_attention_forward(
-                    attn, qg[None], kg[None], vg[None], attention_mask=None,
-                    scaling=attn.scaling, dropout=0.0, is_causal=False,
+                    attn,
+                    qg[None],
+                    kg[None],
+                    vg[None],
+                    attention_mask=None,
+                    scaling=attn.scaling,
+                    dropout=0.0,
+                    is_causal=False,
                 )[0]
                 groups.append(result[0])
         return attn.proj(torch.cat(groups, dim=1).reshape(length, -1))

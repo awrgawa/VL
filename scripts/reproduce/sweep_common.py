@@ -1,29 +1,10 @@
-"""Score response-token states with InsLen, GLSIM, SVAR, and their components.
-
-The caption and POPE runners and the false-premise experiments use this
-module. Small sweeps can collect states directly with ``generate_image``.
-``replay_generation.py`` supplies the same ``Generation`` format when the
-response token IDs are already known.
-
-Call ``score_candidates`` with a model wrapper, a ``Generation``, aligned
-response indices and vocabulary IDs, and named detector configurations. It
-returns one score per mention per configuration, aligned to the input order.
-The caller handles labels, data splits, and AUROC. Layer indices refer to
-the stored hidden-state tuple, while SVAR uses zero-based attention layers.
-Projection and geometry caches let candidate configurations share a replay.
-"""
+"""Score target tokens with InsLen, GLSim and SVAR."""
 
 from dataclasses import dataclass
 from functools import cache
 
 import torch
 import torch.nn.functional as F
-
-
-def _attention_mass(layers, image_start, image_end):
-    # Select the predicting token's query before stacking, especially in prefill.
-    rows = torch.stack([attn[0, :, -1, image_start:image_end + 1] for attn in layers])
-    return rows.sum(dim=(1, 2), dtype=torch.float32)
 
 
 @dataclass
@@ -61,56 +42,6 @@ class Generation:
         if self.final_state is None:
             self.final_state = self.replay_last()
         return self.final_state
-
-
-@torch.inference_mode()
-def generate_image(wrapper, image, question, *, max_tokens, decoding, temperature=0.1):
-    """Decode one prompt and retain predictor states for the small sweep runners."""
-    inputs = wrapper._build_inputs(image, question)
-    input_ids = inputs["input_ids"]
-    image_start, image_end = wrapper._image_token_span(input_ids[0])
-    generate_kwargs = {"do_sample": decoding == "sample", "num_beams": 1}
-    if decoding == "sample":
-        generate_kwargs["temperature"] = temperature
-    output = wrapper.model.generate(
-        **inputs, **generate_kwargs, max_new_tokens=max_tokens,
-        return_dict_in_generate=True, output_hidden_states=True, output_attentions=True,
-    )
-    sequences = output.sequences
-    ids = sequences[0, input_ids.shape[1]:].tolist()
-    if len(output.hidden_states) != len(ids) or len(output.attentions) != len(ids):
-        raise RuntimeError("Generation states and response tokens have different lengths")
-    prompt = tuple(layer[0] for layer in output.hidden_states[0])
-    hidden = torch.stack([
-        torch.stack([layer[0, -1] for layer in step]) for step in output.hidden_states
-    ])
-    attention = torch.stack([
-        _attention_mass(step, image_start, image_end) for step in output.attentions
-    ])
-    answer = wrapper.processor.tokenizer.decode(
-        ids, skip_special_tokens=True, clean_up_tokenization_spaces=False,
-    )
-
-    @torch.inference_mode()
-    def replay_last():
-        replay_inputs = dict(inputs)
-        replay_inputs["input_ids"] = sequences
-        replay_inputs.pop("position_ids", None)
-        for key in ("attention_mask", "token_type_ids", "mm_token_type_ids"):
-            if key in replay_inputs:
-                old = replay_inputs[key]
-                fill = 1 if key == "attention_mask" else 0
-                replay_inputs[key] = F.pad(old, (0, len(ids)), value=fill)
-        replay = wrapper.model(
-            **replay_inputs, use_cache=False, output_hidden_states=True,
-            output_attentions=True, return_dict=True,
-        )
-        return (
-            torch.stack([layer[0, -1] for layer in replay.hidden_states]),
-            _attention_mass(replay.attentions, image_start, image_end),
-        )
-
-    return Generation(answer, ids, image_start, image_end, prompt, hidden, attention, replay_last)
 
 
 def _final_norm(wrapper):
@@ -151,10 +82,16 @@ def score_candidates(wrapper, generated, mentions, candidates):
     instruction_span = slice(generated.image_end + 1, None)
     num_hidden = len(generated.prompt)
     scales = {
-        "image": {config.get("image_scale", config["scale"]) for config in candidates.values()
-                  if config["detector"] != "SVAR"},
-        "instruction": {config.get("instruction_scale", config["scale"])
-                        for config in candidates.values() if config["detector"] == "InsLen"},
+        "image": {
+            config.get("image_scale", config["scale"])
+            for config in candidates.values()
+            if config["detector"] != "SVAR"
+        },
+        "instruction": {
+            config.get("instruction_scale", config["scale"])
+            for config in candidates.values()
+            if config["detector"] == "InsLen"
+        },
     }
 
     @cache
@@ -185,11 +122,19 @@ def score_candidates(wrapper, generated, mentions, candidates):
     def lens(layer, norm, region):
         image_cache = generated.image_lens_cache if region == "image" else None
         if image_cache is not None:
-            image_key = (layer, norm, tuple(token for _, token in mentions), tuple(sorted(scales["image"])))
+            image_key = (
+                layer,
+                norm,
+                tuple(token for _, token in mentions),
+                tuple(sorted(scales["image"])),
+            )
             if image_key in image_cache:
                 return image_cache[image_key]
-        span = {"image": image_span, "instruction": instruction_span,
-                "instruction_text": generated.instruction_text}[region]
+        span = {
+            "image": image_span,
+            "instruction": instruction_span,
+            "instruction_text": generated.instruction_text,
+        }[region]
         if span is None:
             raise ValueError("This generation has no aligned instruction-text span")
         states = prompt_states(layer, norm)[span]
@@ -257,26 +202,41 @@ def score_candidates(wrapper, generated, mentions, candidates):
         response_layer = config["response_layer"]
         image_scale = config.get("image_scale", config["scale"])
         weight = config["weight"]
-        visual_score = local(image_layer, response_layer, lens_norm, geometry_norm,
-                             image_scale, config["k"], source)
+        visual_score = local(
+            image_layer, response_layer, lens_norm, geometry_norm, image_scale, config["k"], source
+        )
         if detector == "GLSIM":
             anchor_layer = config.get("global_prompt_layer", response_layer)
-            global_score = global_cos(config.get("global_response_layer", image_layer),
-                                      anchor_layer, geometry_norm, source)
+            global_score = global_cos(
+                config.get("global_response_layer", image_layer), anchor_layer, geometry_norm, source
+            )
             output[name] = weight * global_score + (1 - weight) * visual_score
         elif detector == "InsLen":
             layer = config["instruction_layer"]
             scale = config.get("instruction_scale", config["scale"])
-            cafe, confidence, ccs = context(layer, response_layer, lens_norm, geometry_norm, scale,
-                                            config["context_num"], config["bias"], source,
-                                            config.get("instruction_text_only", False))
+            cafe, confidence, ccs = context(
+                layer,
+                response_layer,
+                lens_norm,
+                geometry_norm,
+                scale,
+                config["context_num"],
+                config["bias"],
+                source,
+                config.get("instruction_text_only", False),
+            )
             cls = visual_score * cafe
             component = config.get("diagnostic_component")
             if component is None:
                 output[name] = weight * cls + (1 - weight) * ccs
             else:
-                output[name] = {"CAFe": cafe, "confidence": confidence, "CLS": cls,
-                                "CCS": ccs, "Local": visual_score}[component]
+                output[name] = {
+                    "CAFe": cafe,
+                    "confidence": confidence,
+                    "CLS": cls,
+                    "CCS": ccs,
+                    "Local": visual_score,
+                }[component]
         else:
             raise ValueError(f"Unknown detector: {detector}")
     values = torch.stack(tuple(output.values())).cpu().tolist()
@@ -301,12 +261,28 @@ def detector_candidates(model_key):
             configs[name] = candidate
             result_signatures.add(signature)
 
-    ins = dict(detector="InsLen", image_layer=image, response_layer=response,
-               instruction_layer=instruction, k=k, context_num=m, scale=0.1, bias=2, weight=0.6)
+    ins = dict(
+        detector="InsLen",
+        image_layer=image,
+        response_layer=response,
+        instruction_layer=instruction,
+        k=k,
+        context_num=m,
+        scale=0.1,
+        bias=2,
+        weight=0.6,
+    )
     p_image, p_response, p_instruction, p_m = paper
     add("InsLen/released_or_local", ins)
-    add("InsLen/paper", ins, image_layer=p_image, response_layer=p_response,
-        instruction_layer=p_instruction, context_num=p_m, weight=0.4)
+    add(
+        "InsLen/paper",
+        ins,
+        image_layer=p_image,
+        response_layer=p_response,
+        instruction_layer=p_instruction,
+        context_num=p_m,
+        weight=0.4,
+    )
     add("InsLen/weight_0.4", ins, weight=0.4)
     add("InsLen/weight_0.75", ins, weight=0.75)
     for role, layers in (
@@ -320,13 +296,20 @@ def detector_candidates(model_key):
     if depth == 36:
         add("InsLen/final_norm", ins, norm=True)
 
-    gl = dict(detector="GLSIM", image_layer=g_image, response_layer=g_response,
-              k=k, scale=0.1, weight=0.5)
+    gl = dict(
+        detector="GLSIM", image_layer=g_image, response_layer=g_response, k=k, scale=0.1, weight=0.5
+    )
     add("GLSIM/released_or_local", gl)
     for weight in (0.15, 0.3, 0.7):
         add(f"GLSIM/weight_{weight}", gl, weight=weight)
-    for i, r in ((depth, depth - 2), (depth - 1, depth - 1), (depth - 4, depth - 1),
-                 (depth - 8, depth - 1), (depth - 4, depth - 4), (g_image, depth - 4)):
+    for i, r in (
+        (depth, depth - 2),
+        (depth - 1, depth - 1),
+        (depth - 4, depth - 1),
+        (depth - 8, depth - 1),
+        (depth - 4, depth - 4),
+        (g_image, depth - 4),
+    ):
         add(f"GLSIM/layers_{i}_{r}", gl, image_layer=i, response_layer=r)
     if depth == 36:
         add("GLSIM/final_norm", gl, norm=True)
@@ -334,20 +317,38 @@ def detector_candidates(model_key):
     add("GLSIM/unscaled_lens", gl, scale=1.0)
     # The GLSIM paper places the prompt anchor at the image layer and the object
     # response at the text layer. The InsLen release uses the opposite order.
-    global_pairs = ((g_image, g_response), (depth, depth - 2),
-                    (depth - 1, depth - 2), (depth - 4, depth - 1))
+    global_pairs = (
+        (g_image, g_response),
+        (depth, depth - 2),
+        (depth - 1, depth - 2),
+        (depth - 4, depth - 1),
+    )
     for i, r in dict.fromkeys(global_pairs):
         if i != r:
-            add(f"GLSIM/paper_global_{i}_{r}", gl, image_layer=i, response_layer=r,
-                global_prompt_layer=i, global_response_layer=r)
+            add(
+                f"GLSIM/paper_global_{i}_{r}",
+                gl,
+                image_layer=i,
+                response_layer=r,
+                global_prompt_layer=i,
+                global_response_layer=r,
+            )
     original_i, original_r = g_image, g_response
     if original_i == original_r:
         original_i, original_r = depth, depth - 2
     # The original GLSIM uses an unscaled visual lens. Its authors identify
     # the emitted token state as the representation in the method's equation.
-    add("GLSIM/original_equations", gl, image_layer=original_i, response_layer=original_r,
-        global_prompt_layer=original_i, global_response_layer=original_r,
-        scale=1.0, weight=0.6, state_source="emitted")
+    add(
+        "GLSIM/original_equations",
+        gl,
+        image_layer=original_i,
+        response_layer=original_r,
+        global_prompt_layer=original_i,
+        global_response_layer=original_r,
+        scale=1.0,
+        weight=0.6,
+        state_source="emitted",
+    )
 
     for first, stop in ((4, 18), (0, 8), (2, 14), (8, 22), (12, 26), (18, 32)):
         add(f"SVAR/blocks_{first + 1}_{stop}", {"detector": "SVAR", "layers": list(range(first, stop))})

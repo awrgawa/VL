@@ -1,15 +1,4 @@
-"""Select the fixed detector baselines shared by both false-premise runners.
-
-Each backbone uses the same layer, token-state, and weighting choices across
-datasets and prompt conditions. The choices draw on the release, the InsLen
-paper, and the recorded caption experiments. Both runners save the settings
-and their source alongside the results.
-
-The component entries use the same InsLen configuration for LSS, CLS, CCS,
-and instruction confidence. In particular, LSS measures the visual component
-of this InsLen baseline for the proposal's AUROC contrast. The teacher runner
-selects its separate prompt-position intervention on validation data.
-"""
+"""Fix detector settings for each model across prompts and datasets."""
 
 from reproduction_grid import reproduction_grid
 
@@ -33,10 +22,16 @@ def extension_settings(model_key):
         "SVAR": "SVAR/blocks_5_18",
     }
     if model_key == "QwenVL3":
-        names.update(InsLen="InsLen/paper_equations",
-                     GLSIM="GLSIM/i36_r34/paper/emitted/raw/v1.0_k16_w0.7")
+        names.update(
+            InsLen="InsLen/paper_equations", GLSIM="GLSIM/i36_r34/paper/emitted/raw/v1.0_k16_w0.7"
+        )
     settings = {method: candidates[name].copy() for method, name in names.items()}
-    for name, component in (("LSS", "Local"), ("CLS", "CLS"), ("CCS", "CCS"),
-                            ("CAFe", "CAFe"), ("InstructionConfidence", "confidence")):
+    for name, component in (
+        ("LSS", "Local"),
+        ("CLS", "CLS"),
+        ("CCS", "CCS"),
+        ("CAFe", "CAFe"),
+        ("InstructionConfidence", "confidence"),
+    ):
         settings[name] = {**settings["InsLen"], "diagnostic_component": component}
     return settings

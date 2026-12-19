@@ -1,15 +1,5 @@
-"""Adapt a LLaVA-1.5 checkpoint to the InsLen evaluators.
+"""Load LLaVA-1.5 and record its visual and text token states."""
 
-Checkpoint resolution prefers the caller's explicit path, then the local model
-directory, then the Hugging Face model ID. The wrapper loads in evaluation
-mode on the first device visible to the process.
-
-``generate`` supplies the original caption evaluator with generated tokens,
-decoder states, attention, and image-token boundaries. The batched generation
-and replay scripts reuse the wrapper's chat template and image-token span.
-"""
-
-import time
 import warnings
 from pathlib import Path
 
@@ -42,15 +32,19 @@ class LLaVA(BaseLVLM):
         model_name = getattr(args, "model_path", None) or (
             str(local_path) if local_path.is_dir() else f"llava-hf/{self.version}"
         )
-        self.model = LlavaForConditionalGeneration.from_pretrained(
-            model_name,
-            torch_dtype=torch.float16,
-            low_cpu_mem_usage=True,
-            output_attentions=True,
-            output_hidden_states=True,
-            attn_implementation="eager",
-            trust_remote_code=True,
-        ).to(0).eval()
+        self.model = (
+            LlavaForConditionalGeneration.from_pretrained(
+                model_name,
+                torch_dtype=torch.float16,
+                low_cpu_mem_usage=True,
+                output_attentions=True,
+                output_hidden_states=True,
+                attn_implementation="eager",
+                trust_remote_code=True,
+            )
+            .to(0)
+            .eval()
+        )
 
         self.processor = AutoProcessor.from_pretrained(model_name, trust_remote_code=True)
         tokenizer = self.processor.tokenizer
@@ -103,9 +97,7 @@ class LLaVA(BaseLVLM):
 
         output_ids = output.sequences[0]
         final_ans = (
-            self.processor.decode(output_ids, skip_special_tokens=True)
-            .split("ASSISTANT: ")[-1]
-            .strip()
+            self.processor.decode(output_ids, skip_special_tokens=True).split("ASSISTANT: ")[-1].strip()
         )
 
         answer_start = input_ids.shape[0]
@@ -121,10 +113,9 @@ class LLaVA(BaseLVLM):
             answer_hidden_states.append(step_hidden.unsqueeze(0))
         answer_hidden_states = torch.cat(answer_hidden_states, dim=0)
 
-        instruction_ids = output.sequences[:, image_end:inputs.data["input_ids"].shape[1]][0]
+        instruction_ids = output.sequences[:, image_end : inputs.data["input_ids"].shape[1]][0]
         instruction_tokens = [
-            self.processor.decode([instruction_ids[idx]])
-            for idx in range(instruction_ids.shape[-1])
+            self.processor.decode([instruction_ids[idx]]) for idx in range(instruction_ids.shape[-1])
         ]
 
         return {

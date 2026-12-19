@@ -1,3 +1,5 @@
+"""Load detector settings and prompt templates from YAML."""
+
 import yaml
 from pathlib import Path
 
@@ -9,7 +11,9 @@ with open(_CONFIG_PATH, "r", encoding="utf-8") as _f:
     _DETECTOR_CONFIG = yaml.safe_load(_f)
 
 param_dict = {name: dict(params) for name, params in _DETECTOR_CONFIG["detectors"].items()}
-param_dict_spatial = {name: dict(params) for name, params in _DETECTOR_CONFIG["detectors_spatial"].items()}
+param_dict_spatial = {
+    name: dict(params) for name, params in _DETECTOR_CONFIG["detectors_spatial"].items()
+}
 
 # Prompt templates are loaded from config/questions.yaml (key "prompts").
 _QUESTIONS_PATH = Path(__file__).resolve().parent.parent / "config" / "questions.yaml"

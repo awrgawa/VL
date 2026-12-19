@@ -1,28 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Objects365 evaluator for Instruction-Lens-Score.
-
-A drop-in replacement for :class:`util.chair.CHAIR`, but built on the
-Objects365 *refined* vocabulary (``object_list_refined.txt``) and the
-image-level annotations produced in ``val_refined/annotations_refined.json``,
-instead of the MSCOCO 80-class synonym table.
-
-Two surface-form -> canonical tables are combined:
-
-* ``object_list_refined_map.tsv`` -- tab-separated ``alias<TAB>canonical``
-  (spelling variants and the cluster merges already decided for the refined
-  vocabulary).
-* an MSCOCO-CHAIR style synonym table (``object_365_synonyms.tsv``) --
-  ``canonical, syn1, syn2, ...`` per line, where the first name is the
-  canonical class.
-
-The original detector only requires the evaluator object to expose
-``compute_hallucinations(img_id, caption, args)`` returning a dict with the
-keys ``recall_idxs`` / ``hallucination_idxs`` (plus the ``*_words`` lists used
-by the special-tokenizer models).  This class provides exactly that, so it can
-be passed straight to ``detector.detector.compute_scores`` without touching any
-of the original files.
-"""
+"""Match caption mentions against the refined Objects365 annotations."""
 
 import json
 import os
@@ -43,28 +21,121 @@ def singularize(word):
 # colour words are guarded by context rules instead of being dropped outright,
 # so the genuine fruit/vegetable sense is kept ("a bowl of oranges").
 COLORS = {
-    "black", "white", "red", "green", "blue", "yellow", "orange", "pink",
-    "purple", "grey", "gray", "brown", "beige", "tan", "gold", "silver",
-    "violet", "indigo", "cyan", "magenta", "maroon", "navy", "teal",
-    "turquoise", "lavender", "crimson", "khaki", "ivory", "olive", "peach",
-    "coral", "salmon", "amber", "bronze", "burgundy", "cream", "scarlet",
+    "black",
+    "white",
+    "red",
+    "green",
+    "blue",
+    "yellow",
+    "orange",
+    "pink",
+    "purple",
+    "grey",
+    "gray",
+    "brown",
+    "beige",
+    "tan",
+    "gold",
+    "silver",
+    "violet",
+    "indigo",
+    "cyan",
+    "magenta",
+    "maroon",
+    "navy",
+    "teal",
+    "turquoise",
+    "lavender",
+    "crimson",
+    "khaki",
+    "ivory",
+    "olive",
+    "peach",
+    "coral",
+    "salmon",
+    "amber",
+    "bronze",
+    "burgundy",
+    "cream",
+    "scarlet",
 }
 # Class names that double as colour words -> apply context guard on these.
 COLOR_CLASSES = {
-    "Orange", "Peach", "Lemon", "Plum", "Cherry", "Grape", "Tomato",
-    "Eggplant", "Avocado", "Pumpkin", "Nuts",
+    "Orange",
+    "Peach",
+    "Lemon",
+    "Plum",
+    "Cherry",
+    "Grape",
+    "Tomato",
+    "Eggplant",
+    "Avocado",
+    "Pumpkin",
+    "Nuts",
 }
 _DETERMINERS = {
-    "a", "an", "the", "this", "that", "these", "those", "some", "any", "many",
-    "several", "few", "one", "two", "three", "four", "five", "no", "all",
-    "both", "each", "every",
+    "a",
+    "an",
+    "the",
+    "this",
+    "that",
+    "these",
+    "those",
+    "some",
+    "any",
+    "many",
+    "several",
+    "few",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "no",
+    "all",
+    "both",
+    "each",
+    "every",
 }
 _STOP = {
-    "and", "or", ",", ".", ";", ":", "of", "with", "on", "in", "at", "to",
-    "for", "from", "by", "is", "are", "was", "were", "be", "as", "it",
+    "and",
+    "or",
+    ",",
+    ".",
+    ";",
+    ":",
+    "of",
+    "with",
+    "on",
+    "in",
+    "at",
+    "to",
+    "for",
+    "from",
+    "by",
+    "is",
+    "are",
+    "was",
+    "were",
+    "be",
+    "as",
+    "it",
 }
-_COLOR_VERBS = {"is", "are", "was", "were", "look", "looks", "appear",
-                "appears", "colored", "coloured", "colour", "color", "painted"}
+_COLOR_VERBS = {
+    "is",
+    "are",
+    "was",
+    "were",
+    "look",
+    "looks",
+    "appear",
+    "appears",
+    "colored",
+    "coloured",
+    "colour",
+    "color",
+    "painted",
+}
 
 
 def is_color_usage(tokens, i):
@@ -82,8 +153,7 @@ def is_color_usage(tokens, i):
     if prev in _COLOR_VERBS:
         return True
     # attributive: "orange fish" (colour + noun, no preceding determiner)
-    if (nxt and nxt.isalpha() and nxt not in _STOP and nxt not in COLORS
-            and prev not in _DETERMINERS):
+    if nxt and nxt.isalpha() and nxt not in _STOP and nxt not in COLORS and prev not in _DETERMINERS:
         return True
     return False
 
@@ -106,8 +176,9 @@ class Object365CHAIR:
         MSCOCO-CHAIR style synonym table (``canonical, syn1, syn2, ...``).
     """
 
-    def __init__(self, annotations_path, vocab_path, map_path,
-                 gt_key="objects_all_strict", synonyms_path=None):
+    def __init__(
+        self, annotations_path, vocab_path, map_path, gt_key="objects_all_strict", synonyms_path=None
+    ):
         # ---- vocabulary + alias/synonym tables --------------------------
         with open(vocab_path, encoding="utf-8") as f:
             self.vocab = [l.strip() for l in f if l.strip()]
@@ -224,7 +295,7 @@ class Object365CHAIR:
             upper = min(self.max_phrase_len, n - i)
             # greedy longest match first (max_len -> ... -> 1 words)
             for length in range(upper, 0, -1):
-                window = tokens[i:i + length]
+                window = tokens[i : i + length]
                 key_raw = tuple(window)
                 key_sing = tuple(singularize(w) for w in window)
                 canon = self.phrase_to_canon.get(key_raw)
@@ -233,8 +304,7 @@ class Object365CHAIR:
                 if canon is not None:
                     # Colour guard: drop an ambiguous colour word only when it
                     # is actually used as a colour here.
-                    if (canon in COLOR_CLASSES and length == 1
-                            and is_color_usage(tokens, i)):
+                    if canon in COLOR_CLASSES and length == 1 and is_color_usage(tokens, i):
                         i += 1
                         matched = True
                         break

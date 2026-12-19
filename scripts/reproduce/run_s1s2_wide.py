@@ -1,31 +1,18 @@
-"""Supervise the full S1/S2 replay on physical GPU 3, one model at a time.
+"""Rescore the same answers with all five confidence contexts."""
 
-From VL, run python -u scripts/reproduce/run_s1s2_wide.py. The same command
-resumes interrupted score journals. First probe each model, then replay both
-answer modes for all models that passed. Use --probe-only to stop after probes.
-The worker limits its torch allocator. This parent also checks free memory
-before launch and samples GPU usage while each worker runs. On pressure it
-stops only its own child and releases the GPU before retrying.
-
-See results/s1s2_wide_9175/status.json for a live heartbeat, worker PIDs and
-progress. Each stage appends to a separate log in logs/. An exclusive file
-lock inherited by each child prevents concurrent launches even on parent loss.
-Reports run on CPU between models and after the last verified completion.
-"""
 import argparse
 from datetime import datetime, timezone
 import fcntl
 import json
 import os
-from pathlib import Path
 import signal
 import subprocess
 import sys
 import time
 
-from false_premise_natural import GPU3_UUID
+from device import gpu_uuid
 from sweep_caption import MODELS, PROJECT_ROOT
-from sweep_pope import write_report
+from report_io import write_report
 
 ROOT = PROJECT_ROOT / "results" / "s1s2_wide_9175"
 SCRIPTS = PROJECT_ROOT / "scripts" / "reproduce"
@@ -42,12 +29,17 @@ def now():
 
 
 def environment(gpu):
-    env = dict(os.environ, CUDA_DEVICE_ORDER="PCI_BUS_ID",
-               CUDA_VISIBLE_DEVICES=GPU3_UUID if gpu else "",
-               HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
-               HF_MODULES_CACHE="/tmp/inslen-onevision-reviewed-modules",
-               PYTHONDONTWRITEBYTECODE="1", TOKENIZERS_PARALLELISM="false",
-               OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="3")
+    env = dict(
+        os.environ,
+        CUDA_DEVICE_ORDER="PCI_BUS_ID",
+        CUDA_VISIBLE_DEVICES=gpu_uuid() if gpu else "",
+        HF_HUB_OFFLINE="1",
+        TRANSFORMERS_OFFLINE="1",
+        PYTHONDONTWRITEBYTECODE="1",
+        TOKENIZERS_PARALLELISM="false",
+        OPENBLAS_NUM_THREADS="1",
+        OMP_NUM_THREADS="3",
+    )
     if gpu:
         env["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
         env["PYTORCH_ALLOC_CONF"] = "expandable_segments:True"
@@ -55,22 +47,25 @@ def environment(gpu):
 
 
 def gpu_snapshot(pid=None):
-    """Measure all memory on GPU 3 but attribute usage only to our own PID."""
+    """Measure all memory on the selected GPU but attribute usage only to our own PID."""
+
     def query(fields):
         # Avoid losing a multi-hour run to a single transient NVML error.
         for attempt in range(3):
             try:
                 return subprocess.check_output(
-                    ["nvidia-smi", "-i", "3", fields, "--format=csv,noheader,nounits"],
-                    timeout=5, text=True).strip()
+                    ["nvidia-smi", "-i", gpu_uuid(), fields, "--format=csv,noheader,nounits"],
+                    timeout=5,
+                    text=True,
+                ).strip()
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 if attempt == 2:
                     raise
                 time.sleep(1)
 
     uuid, free, total = map(str.strip, query("--query-gpu=uuid,memory.free,memory.total").split(","))
-    if uuid != GPU3_UUID:
-        raise RuntimeError(f"Physical GPU 3 has unexpected UUID {uuid}")
+    if uuid != gpu_uuid():
+        raise RuntimeError(f"Selected GPU has unexpected UUID {uuid}")
     used = 0
     if pid is not None:
         for line in query("--query-compute-apps=pid,used_gpu_memory").splitlines():
@@ -133,8 +128,14 @@ def execute(status, job, command, lock, model=None):
     print(now(), *command, flush=True)
     with log.open("a") as out:
         print(now(), *command, file=out, flush=True)
-        child = subprocess.Popen(command, cwd=PROJECT_ROOT, env=environment(model is not None),
-                                 pass_fds=(lock.fileno(),), stdout=out, stderr=subprocess.STDOUT)
+        child = subprocess.Popen(
+            command,
+            cwd=PROJECT_ROOT,
+            env=environment(model is not None),
+            pass_fds=(lock.fileno(),),
+            stdout=out,
+            stderr=subprocess.STDOUT,
+        )
         try:
             job.update(pid=child.pid)
             save(status)
@@ -225,8 +226,14 @@ def report(status, lock, partial):
 
 
 def supervise(lock, probe_only):
-    status = dict(state="running", pid=os.getpid(), started_utc=now(), gpu=GPU3_UUID,
-                  probe_only=probe_only, jobs={})
+    status = dict(
+        state="running",
+        pid=os.getpid(),
+        started_utc=now(),
+        gpu=gpu_uuid(),
+        probe_only=probe_only,
+        jobs={},
+    )
     (ROOT / "runner.pid").write_text(str(os.getpid()) + "\n")
     save(status)
     try:
@@ -242,8 +249,9 @@ def supervise(lock, probe_only):
                 ok = report(status, lock, False)
         status.update(active=None, state="complete" if ok else "failed")
     except BaseException as error:
-        status.update(state="interrupted" if isinstance(error, KeyboardInterrupt) else "failed",
-                      error=repr(error))
+        status.update(
+            state="interrupted" if isinstance(error, KeyboardInterrupt) else "failed", error=repr(error)
+        )
         raise
     finally:
         status["finished_utc"] = now()

@@ -1,12 +1,27 @@
-
-/data/mscoco/val2014
-/data/mscoco/annotations
-/data/mscoco/seed_*/
+# Local inputs and model checkpoints
+/models/
+/data/mscoco/
 /data/objects365_refined/val_refined/images/
 /data/pope/
-/data/clevr
-/results/
-/models/
+/data/clevr/
 /data/extension/
+
+# Generated scores, visualizations and private course materials
+/results/
 /vis/
 /etc/
+*.pdf
+*.zip
+*.bundle
+*.log
+
+# Local environments and caches
+.env
+.env.*
+.venv*/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.DS_Store

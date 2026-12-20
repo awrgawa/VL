@@ -91,9 +91,3 @@ For the benchmark reproduction, we selected settings for InsLen, GLSim and SVAR 
 | Robustness checks | [Token alignment and coverage](analysis/diagnostics.py) · [Within-class shuffle](analysis/shuffle.py) |
 
 [Experiment guide](EXPERIMENTS.md) · [GPU inference](EXPERIMENTS.md#gpu-inference) · [Model adapters and upstream code](external/InsLen/README.md)
-
-## Team contributions
-
-- **Siyoon Sung** proposed the false-premise study, built the [evaluation pipeline](scripts/reproduce/run_false_premise_final.py) and compared scoring methods across all three models.
-- **Mobin Roohi Ghareshiran** developed the first versions of S1 and S2 on LLaVA-1.5, worked with Tanguy on [GLSim for POPE](https://github.com/awrgawa/VL/blob/7ebedb9f7c28b0fe7094f0173e8a3c00be1a3196/scripts/reproduce/evaluate_pope_glsim_variants_v3_reviewed.py) and presented both talks.
-- **Tanguy Mathian** implemented the [initial Qwen adapter](https://github.com/awrgawa/VL/blob/9b49bb9fd5bda55d076bc3ae3c20b669fb7c9ceb/external/InsLen/lvlm/QwenVL3.py), [normalization experiments](https://github.com/awrgawa/VL/commit/3d757f19cbfe9d15db3395add48d99268ed7638a) and [GLSim layer search](https://github.com/awrgawa/VL/blob/5b4ccd583555d876c610f6f51c19e766ca17b8ef/external/InsLen/util/glsim_sweep.py). He also drafted the final report.
